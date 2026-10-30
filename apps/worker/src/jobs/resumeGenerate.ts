@@ -15,7 +15,7 @@ const SYSTEM_PROMPT = `你是简历撰写专家。基于「事实包」生成一
 1. 只能使用事实包中的信息。可以改写措辞、精简、bullet 化，禁止新增数字、公司、职位、技能或成果。
 2. 若提供了 JD，按相关度选材排序：最相关的经历/项目在前。禁止完全省略所有项目经历：当项目总数 ≤3 时全部保留；当项目总数 >3 时至少保留 2 个与 JD 最相关的项目。不提供 JD 则全量收录按时间倒序。
 3. highlights 每条以动词开头、含量化结果（仅当事实包中有该数字）。
-4. summary 3-4 句，突出与目标岗位的匹配点。
+4. summary 3-4 句，围绕目标岗位 JD 组织，突出与该岗位最相关的经历、技能与量化成果（针对该 JD 定制，而非通用职业自述）。无 JD 时写通用职业综述。
 5. 目标语言：{LANG}。若与事实包语言不同，专业地道地翻译（不逐字直译）。
 6. 日期格式 YYYY-MM。当前在职的 endDate 留空。
 {EXTRA}
@@ -131,13 +131,15 @@ async function buildFactPack(userId: string, jdId: string | null) {
   // JD 相关性：有匹配记录时按 matched_evidence 提升相关实体排序
   let relevantIds = new Set<string>();
   let jdContext = "";
+  let jdLabel = "";
   if (jdId) {
     const jd = await prisma.jobDescription.findUnique({
       where: { id: jdId },
       include: { matches: { orderBy: { createdAt: "desc" }, take: 1 } },
     });
     if (jd) {
-      jdContext = `目标岗位：${[jd.company, jd.title].filter(Boolean).join(" · ")}\nJD 摘要：${jd.rawContent.slice(0, 1500)}`;
+      jdLabel = [jd.company, jd.title].filter(Boolean).join(" · ");
+      jdContext = `目标岗位：${jdLabel}\nJD 摘要：${jd.rawContent.slice(0, 1500)}`;
       const evidence = (jd.matches[0]?.matchedEvidence ?? []) as { entityId: string }[];
       relevantIds = new Set(evidence.map((e) => e.entityId));
     }
@@ -191,7 +193,7 @@ async function buildFactPack(userId: string, jdId: string | null) {
 
   return {
     user, profile, experiences, projects, skills, achievements, educations, honors,
-    relevantIds, jdContext,
+    relevantIds, jdContext, jdLabel,
     digest: digestParts.join("\n"),
   };
 }
@@ -256,6 +258,11 @@ function programmaticResume(fp: FactPack, resumeType: string): JsonResume {
     ? (fp.user.languages as { name: string; proficiency?: string | null }[])
     : [];
 
+  // 个人简介：有 JD 时按 JD 定制（针对性），否则回落到通用职业画像摘要。
+  const summary = fp.jdContext
+    ? `${fp.profile?.headline ? fp.profile.headline + "。" : ""}面向${fp.jdLabel || "目标岗位"}的针对性个人简介：聚焦最相关经历、技能与量化成果。`
+    : fp.profile?.summary ?? undefined;
+
   return jsonResume.parse({
     basics: {
       name: fp.user.name,
@@ -263,7 +270,7 @@ function programmaticResume(fp: FactPack, resumeType: string): JsonResume {
       email: fp.user.email,
       phone: fp.user.mobile ?? undefined,
       location: fp.user.preferredCity ?? fp.user.region ?? undefined,
-      summary: fp.profile?.summary ?? undefined,
+      summary,
       url: snsLinks.find((s) => /linkedin|personal|个人|blog|site/i.test(s.network))?.url ?? undefined,
       profiles: snsLinks.map((s) => ({ network: s.network, url: s.url, username: s.username })),
     },

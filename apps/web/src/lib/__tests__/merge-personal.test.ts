@@ -83,6 +83,54 @@ describe("mergePersonalIntoResume · 档案为权威源", () => {
     });
     expect(out.basics.photo).toBeUndefined();
   });
+
+  it("简历自身按 JD 生成的摘要/头衔优先于通用职业画像（中文也生效）", () => {
+    const out = mergePersonalIntoResume(
+      baseResume({
+        resumeType: "zh",
+        basics: {
+          ...baseResume().basics,
+          summary: "针对XX岗位的JD专属个人简介",
+          label: "资深后端工程师（匹配JD）",
+        },
+      }),
+      emptyUser,
+      { headline: "资深后端工程师", summary: "通用职业综述", personal: {} },
+    );
+    expect(out.basics.summary).toBe("针对XX岗位的JD专属个人简介");
+    expect(out.basics.label).toBe("资深后端工程师（匹配JD）");
+  });
+
+  it("简历无自身摘要/头衔时回落到通用职业画像", () => {
+    const out = mergePersonalIntoResume(
+      baseResume({ resumeType: "zh" }),
+      emptyUser,
+      { headline: "资深后端工程师", summary: "通用职业综述", personal: {} },
+    );
+    expect(out.basics.summary).toBe("通用职业综述");
+    expect(out.basics.label).toBe("资深后端工程师");
+  });
+
+  it("个人档案语言标签页显式填写的摘要/头衔优先级最高（覆盖简历自身JD摘要）", () => {
+    const out = mergePersonalIntoResume(
+      baseResume({
+        resumeType: "zh",
+        basics: {
+          ...baseResume().basics,
+          summary: "JD专属简介",
+          label: "JD头衔",
+        },
+      }),
+      emptyUser,
+      {
+        headline: "通用头衔",
+        summary: "通用综述",
+        personal: { zh: { headline: "手动头衔", summary: "手动专属简介" } },
+      },
+    );
+    expect(out.basics.summary).toBe("手动专属简介");
+    expect(out.basics.label).toBe("手动头衔");
+  });
 });
 
 describe("mergePersonalIntoResume · 多语言标签页切换", () => {

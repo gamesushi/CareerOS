@@ -82,14 +82,13 @@ export function mergePersonalIntoResume(
     langData?.preferredCity ||
     (isZh ? (user.preferredCity || user.region || b.location) : (b.location || user.preferredCity || user.region)) ||
     "";
-  const label =
-    langData?.headline ||
-    (isZh ? (profile?.headline || b.label) : (b.label || profile?.headline)) ||
-    "";
-  const summary =
-    langData?.summary ||
-    (isZh ? (profile?.summary || b.summary) : (b.summary || profile?.summary)) ||
-    "";
+  // 个人简介/头衔的优先级（zh / en / ja 统一）：
+  //   1. 用户在个人档案语言标签页（personal[lang]）里显式填写的值 —— 最高优先级（人工覆盖）
+  //   2. 简历自身按 JD 生成的摘要（basics.summary / basics.label） —— 针对性优先于通用职业画像
+  //   3. 通用职业画像（careerProfile.summary / headline） —— 仅在简历自身无摘要时回落
+  // 动机：通用职业画像来自「个人信息」，是千人一面的职业综述；简历个人简介应随每份简历的 JD 定制。
+  const label = langData?.headline || b.label || profile?.headline || "";
+  const summary = langData?.summary || b.summary || profile?.summary || "";
 
   const basics: JsonResume["basics"] = {
     ...b,
