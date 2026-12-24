@@ -305,7 +305,9 @@ export function Workspace() {
               {v.label}
             </button>
           ))}
-          <span className="ml-auto truncate text-xs text-muted-foreground">
+        </div>
+        <div className="flex flex-wrap items-center gap-1 border-b px-3 py-1">
+          <span className="mr-auto truncate text-xs text-muted-foreground">
             {current} · {saveState === "saved" ? "已保存" : saveState === "saving" ? "保存中…" : "未保存"}
           </span>
           {view === "source" && (
