@@ -1001,5 +1001,12 @@
   "pricing.extend": "延長する",
   "tokens.tierP": "パス",
   "monitor.sourceBroken": "このソースは最近連続して取得に失敗しており、新着が出ない可能性があります",
-  "monitor.sourceBrokenShort": "一時不可"
+  "monitor.sourceBrokenShort": "一時不可",
+  "role.gen_hr": "人事・採用",
+  "role.gen_finance": "経理・財務",
+  "role.gen_legal": "法務",
+  "role.gen_support": "サポート・CS",
+  "role.gen_supply": "サプライチェーン・物流",
+  "role.gen_project": "プロジェクト管理",
+  "role.hw_embedded": "ハードウェア・組込み"
 }

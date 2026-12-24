@@ -1217,5 +1217,12 @@
   "pricing.extend": "Extend",
   "tokens.tierP": "Pass",
   "monitor.sourceBroken": "This source has been failing recently and may return no new jobs for now",
-  "monitor.sourceBrokenShort": "unavailable"
+  "monitor.sourceBrokenShort": "unavailable",
+  "role.gen_hr": "HR & Recruiting",
+  "role.gen_finance": "Finance & Accounting",
+  "role.gen_legal": "Legal",
+  "role.gen_support": "Support & Customer Success",
+  "role.gen_supply": "Supply Chain & Logistics",
+  "role.gen_project": "Project / Program Management",
+  "role.hw_embedded": "Hardware & Embedded"
 }
