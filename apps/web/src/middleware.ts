@@ -15,16 +15,14 @@ const PUBLIC_PATHS = [
   "/api/v1/auth",
   "/tools",
   "/api/tools",
-  "/c", // 公开公司主页 /c/<slug>：免登录可访问（雇主要能把链接发给候选人）
-  "/api/public", // 公开只读资源（目前是公司 Logo），供上面那个页面加载
-  "/api/stripe", // Stripe Webhook 回调来自 Stripe 服务器（无用户会话），靠签名校验，必须公开；否则订阅永远开不通
+  "/api/stripe", // Stripe Webhook 回调来自 Stripe 服务器（无用户会话），靠签名校验，必须公开；否则月卡付款后永远开不通
   "/welcome",
   "/pricing", // 公开价格页
   "/terms",
   "/privacy",
 ];
 
-// 按路径段匹配：/c 只放行 /c 与 /c/xxx，不会把以后新增的 /candidates、/calendar 误判为公开
+// 按路径段匹配：/tools 只放行 /tools 与 /tools/xxx，不会把以后新增的 /toolbox 误判为公开
 function isPublicPath(pathname: string): boolean {
   return pathname === "/" || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
 }

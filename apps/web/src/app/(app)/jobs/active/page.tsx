@@ -16,7 +16,6 @@ import { ExternalLink, Search, X } from "lucide-react";
 import { useT, useLocale } from "@/lib/i18n/provider";
 import { Input } from "@/components/ui/input";
 import { extractFullJd } from "@/lib/jd";
-import { ApplyDialog } from "./apply-dialog";
 
 type ActiveJob = {
   id: string;
@@ -35,63 +34,7 @@ type ActiveJob = {
   roles?: string[] | null;
   matchScore?: number | null;
   closedAt?: string | null;
-  /**
-   * 数据来源。external = DiscoveredJob（每用户私有的抓取/收录 feed）；
-   * posted = JobPosting（全局公共的企业发布岗）。两条流语义不同、无法在 SQL 层 union，
-   * 故在此客户端合流（详见 docs/b-end-plan.md §7）。
-   */
-  origin: "external" | "posted";
-  posterRole?: string | null;
-  companyStage?: string | null;
-  /** posted 岗若挂了组织，公司名渲染成指向 /c/<slug> 公开主页的链接。 */
-  orgSlug?: string | null;
-  /** 内推码：仅内推岗填写，候选端展示供投递引用。 */
-  referralCode?: string | null;
 };
-
-/** 企业发布岗（/job-postings/feed 返回形状）。 */
-type PostedJob = {
-  id: string;
-  posterRole: string;
-  companyStage: string;
-  company: string;
-  title: string;
-  location?: string | null;
-  salary?: string | null;
-  description: string;
-  url?: string | null;
-  categories?: string[] | null;
-  createdAt: string;
-  org?: { slug: string; name: string; verified: boolean } | null;
-  referralCode?: string | null;
-};
-
-/** 企业发布岗 → 列表行。posted 岗没有 matchScore / jdId / raw，对应能力在卡片上自然隐藏。 */
-function postedToRow(p: PostedJob): ActiveJob {
-  return {
-    id: p.id,
-    source: POSTED_SOURCE,
-    origin: "posted",
-    posterRole: p.posterRole,
-    companyStage: p.companyStage,
-    orgSlug: p.org?.slug ?? null,
-    referralCode: p.referralCode ?? null,
-    title: p.title,
-    company: p.company,
-    location: p.location,
-    salary: p.salary,
-    url: p.url ?? "",
-    snippet: p.description,
-    publishedAt: p.createdAt,
-    status: "new",
-    categories: p.categories ?? [],
-    roles: [],
-    closedAt: null,
-  };
-}
-
-/** 来源筛选里代表「企业招聘」的取值，与任何抓取源 id 都不冲突。 */
-const POSTED_SOURCE = "posted";
 
 const SOURCE_LABEL = Object.fromEntries(WATCH_SOURCES.map((s) => [s.id, s.label]));
 
@@ -109,8 +52,6 @@ export default function ActiveJobsPage() {
   const t = useT();
   const locale = useLocale();
   const [jobs, setJobs] = useState<ActiveJob[] | null>(null);
-  /** jobPostingId → 我的投递状态，用于把「投递」按钮换成状态徽标。 */
-  const [myApplications, setMyApplications] = useState<Record<string, string>>({});
 
   // 服务端过滤（走 query 参数）
   const [closed, setClosed] = useState("all"); // all | active | closed
@@ -152,42 +93,17 @@ export default function ActiveJobsPage() {
   };
 
   const load = useCallback(async () => {
-    // 只筛「企业招聘」时不必再打抓取流的接口
-    const wantExternal = source !== POSTED_SOURCE;
-    // 企业发布岗恒为在招、且没有 DiscoveredJob 的 new/imported/dismissed 状态，
-    // 因此只要用户选了「已停招」或任一处理状态，posted 一律不参与。
-    const wantPosted =
-      (source === "all" || source === POSTED_SOURCE) && closed !== "closed" && status === "all";
-
     const params = new URLSearchParams();
     if (closed !== "all") params.set("closed", closed);
     if (status !== "all") params.set("status", status);
-    if (source !== "all" && source !== POSTED_SOURCE) params.set("source", source);
+    if (source !== "all") params.set("source", source);
     params.set("include_raw", "1"); // 悬浮完整 JD 需要原始数据
     const qs = params.toString();
 
-    const [external, posted, mine] = await Promise.all([
-      wantExternal
-        ? api<{ data: ActiveJob[] }>(`/discovered-jobs${qs ? `?${qs}` : ""}`)
-        : Promise.resolve({ data: [] as ActiveJob[] }),
-      wantPosted
-        ? api<{ data: PostedJob[] }>("/job-postings/feed", { silent: true })
-        : Promise.resolve({ data: [] as PostedJob[] }),
-      api<{ data: { jobPostingId: string; status: string }[] }>("/job-applications/mine", {
-        silent: true,
-      }),
-    ]);
-    if (!external && !posted) return;
-    if (mine) {
-      setMyApplications(Object.fromEntries(mine.data.map((a) => [a.jobPostingId, a.status])));
-    }
-
-    const rows = [
-      ...(external?.data ?? []).map((j) => ({ ...j, origin: "external" as const })),
-      ...(posted?.data ?? []).map(postedToRow),
-    ];
-    // 归并：在招优先、其次抓取时间。posted 无 matchScore，不参与匹配分排序，
-    // 靠时间与外部岗自然交错。
+    const external = await api<{ data: ActiveJob[] }>(`/discovered-jobs${qs ? `?${qs}` : ""}`);
+    if (!external) return;
+    // 在招优先、其次发布时间
+    const rows = [...external.data];
     rows.sort((a, b) => {
       const ac = a.closedAt ? 1 : 0;
       const bc = b.closedAt ? 1 : 0;
@@ -270,7 +186,6 @@ export default function ActiveJobsPage() {
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("jobs.filter.allSource")}</SelectItem>
-            <SelectItem value={POSTED_SOURCE}>{t("jobs.filter.posted")}</SelectItem>
             {WATCH_SOURCES.map((s) => (
               <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
             ))}
@@ -344,14 +259,9 @@ export default function ActiveJobsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="group relative inline-block">
-                          {j.url ? (
-                            <a href={j.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline">
-                              {j.title} <ExternalLink className="inline size-3 text-muted-foreground" />
-                            </a>
-                          ) : (
-                            // 站内发布岗允许不填外链（后续接站内投递）
-                            <span className="text-sm font-medium">{j.title}</span>
-                          )}
+                          <a href={j.url} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline">
+                            {j.title} <ExternalLink className="inline size-3 text-muted-foreground" />
+                          </a>
                           {(() => {
                             const jd = extractFullJd(j.raw, j.snippet);
                             if (!jd) return null;
@@ -376,76 +286,25 @@ export default function ActiveJobsPage() {
                             {t("monitor.matchBadge")} {Math.round(j.matchScore)}
                           </span>
                         )}
-                        {j.origin === "posted" && (
-                          <Badge className="px-1.5 py-0 text-[10px]">{t("jobs.postedBadge")}</Badge>
-                        )}
-                        {j.origin === "posted" && j.referralCode && (
-                          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{t("jobs.referralCodeBadge", { code: j.referralCode })}</Badge>
-                        )}
                         {closedFlag && <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">{t("jobs.closed")}</Badge>}
                         {j.categories?.map((c) => (
                           <Badge key={c} variant="secondary" className="px-1.5 py-0 text-[10px]">{t(`category.${c}`)}</Badge>
                         ))}
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {j.orgSlug ? (
-                          <>
-                            <a
-                              href={`/c/${j.orgSlug}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="hover:text-foreground hover:underline"
-                            >
-                              {j.company}
-                            </a>
-                            {[j.location, j.salary].filter(Boolean).length > 0 && " · "}
-                            {[j.location, j.salary].filter(Boolean).join(" · ")}
-                          </>
-                        ) : (
-                          [j.company, j.location, j.salary].filter(Boolean).join(" · ")
-                        )}
-                        {` · ${
-                          j.origin === "posted"
-                            ? [t(`posterRole.${j.posterRole}`), t(`companyStage.${j.companyStage}`)].filter(Boolean).join(" · ")
-                            : (SOURCE_LABEL[j.source] ?? j.source)
-                        }`}
+                        {[j.company, j.location, j.salary].filter(Boolean).join(" · ")}
+                        {` · ${SOURCE_LABEL[j.source] ?? j.source}`}
                         {j.publishedAt && ` · ${t("jobs.publishedAt")} ${new Date(j.publishedAt).toLocaleDateString(locale)}`}
                         {closedFlag && j.closedAt && ` · ${t("jobs.closedAt")} ${new Date(j.closedAt).toLocaleDateString(locale)}`}
                       </p>
                       {j.snippet && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{j.snippet}</p>}
                     </div>
-                    {/* 跟踪/导入为 JD 都以 DiscoveredJob 为主键，posted 岗暂不支持；
-                        它只提供外链申请（站内投递留待后续）。 */}
                     <div className="flex shrink-0 gap-1.5">
-                      {j.origin === "posted" ? (
-                        <>
-                          {j.url && (
-                            <Button size="sm" variant="outline" asChild>
-                              <a href={j.url} target="_blank" rel="noreferrer">{t("jobs.applyExternal")}</a>
-                            </Button>
-                          )}
-                          {myApplications[j.id] ? (
-                            <Badge variant="secondary" className="self-center whitespace-nowrap">
-                              {t(`applyStatus.${myApplications[j.id]}`)}
-                            </Badge>
-                          ) : (
-                            <ApplyDialog
-                              jobPostingId={j.id}
-                              jobTitle={j.title}
-                              company={j.company}
-                              onApplied={load}
-                            />
-                          )}
-                        </>
+                      <Button size="sm" variant="outline" onClick={() => trackJob(j)}>{t("monitor.track")}</Button>
+                      {j.jdId ? (
+                        <Button size="sm" variant="outline" onClick={() => router.push(`/jobs/${j.jdId}`)}>{t("monitor.seeMatch")}</Button>
                       ) : (
-                        <>
-                          <Button size="sm" variant="outline" onClick={() => trackJob(j)}>{t("monitor.track")}</Button>
-                          {j.jdId ? (
-                            <Button size="sm" variant="outline" onClick={() => router.push(`/jobs/${j.jdId}`)}>{t("monitor.seeMatch")}</Button>
-                          ) : (
-                            <Button size="sm" onClick={() => importJob(j)}>{t("monitor.importAsJd")}</Button>
-                          )}
-                        </>
+                        <Button size="sm" onClick={() => importJob(j)}>{t("monitor.importAsJd")}</Button>
                       )}
                     </div>
                   </div>

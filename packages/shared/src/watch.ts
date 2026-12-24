@@ -4,7 +4,7 @@ import { z } from "zod";
 
 // 品类：用于用户端「品类匹配」可选开关。新增品类见 sources/lib/category.ts。
 // 一级品类下挂二级细分（subcategories）——发布岗可同时选一级与二级，二级 id 以一级 id 为前缀。
-// 存储时一级与二级并存，保证候选端按一级筛选（jobs/active、monitor）仍能命中（见 job-postings.ts 注释）。
+// 存储时一级与二级并存，保证候选端按一级筛选（jobs/active、monitor）仍能命中。
 export const JOB_CATEGORIES = [
   {
     id: "game",

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
-const ROLES = ["guest", "user", "recruiter", "admin", "enterprise"] as const;
+const ROLES = ["guest", "user", "admin"] as const;
 
 type Body =
   | { action: "set_role"; role: string; reason?: string }

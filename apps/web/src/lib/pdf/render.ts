@@ -1,8 +1,6 @@
 // 简历 PDF 渲染：合并共享个人档案 → 选模板/强调色 → react-pdf 出 buffer。
 //
-// 抽出来是因为有两个调用方：简历owner自己导出（resumes/[id]/export）与雇主查看
-// 候选人投来的那一份（job-applications/[id]/resume）。两边的差别只在**授权**，
-// 渲染逻辑必须是同一份，否则雇主看到的简历会跟候选人导出的不一致。
+// 调用方：简历所有者自己导出（resumes/[id]/export）。
 
 import { createElement } from "react";
 import { prisma, type Resume } from "@careeros/db";

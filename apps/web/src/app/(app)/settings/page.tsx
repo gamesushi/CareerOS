@@ -10,10 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { AccountDanger } from "./account-danger";
 import { AccountExport } from "./account-export";
-import { EmployerRole } from "./employer-role";
 import { dateLocaleFor } from "@/lib/i18n/config";
 import { WeeklyDigestToggle } from "./weekly-digest-toggle";
-import { EMPLOYER_ENABLED } from "@/lib/features";
 import { TokenCard } from "./token-card";
 import { getTokenStatus } from "@/lib/tokens";
 
@@ -121,8 +119,6 @@ export default async function SettingsPage() {
         </Button>
       </section>
 
-      {/* B 端暂停期间不再引导用户开启招聘身份；已是招聘者的用户仍可见，方便关掉 */}
-      {(EMPLOYER_ENABLED || (me?.role && me.role !== "user")) && <EmployerRole role={me?.role ?? "user"} />}
 
       {/* 月卡状态：有效期内显示到期日，否则引导去价格页 */}
       <section className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-5">

@@ -12,7 +12,7 @@ export const TIERS = {
   // dailyCap 原为 8000，小于一次简历解析的用量，导入一次后当天就无法再生成简历。
   // 先调到与免费额度相同；具体数值是产品定价决定，待确认。
   c: { free: 30000, dailyCap: 30000, label: "C 端求职者" },
-  b: { free: 100000, dailyCap: 25000, label: "B 端招聘方" },
+  b: { free: 100000, dailyCap: 25000, label: "管理员" },
   // C 端月卡 / 季卡有效期内：每月补满到 40 万（约 40 份定制简历），每日上限 6 万
   p: { free: 400000, dailyCap: 60000, label: "求职月卡" },
 } as const;
@@ -43,16 +43,14 @@ function startOfUtcDay(): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-/** 解析账号档位：招聘方/企业/管理员，或属于某组织 → B 端，否则 C 端。 */
+/** 解析账号档位：管理员 → b（内部额度更大）；月卡有效期内 → p；其余 → c。 */
 export async function resolveTier(userId: string): Promise<Tier> {
   const u = await prisma.user.findUnique({
     where: { id: userId },
-    select: { role: true, passUntil: true, _count: { select: { orgMemberships: true } } },
+    select: { role: true, passUntil: true },
   });
   if (!u) return "c";
-  const isB =
-    u.role === "recruiter" || u.role === "enterprise" || u.role === "admin" || (u._count?.orgMemberships ?? 0) > 0;
-  if (isB) return "b";
+  if (u.role === "admin") return "b";
   return u.passUntil && u.passUntil > new Date() ? "p" : "c";
 }
 

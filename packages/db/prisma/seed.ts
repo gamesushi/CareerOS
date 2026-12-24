@@ -87,14 +87,13 @@ async function seedTokenPrices() {
 async function backfillTokenBalances() {
   const users = await prisma.user.findMany({
     where: { deletedAt: null },
-    select: { id: true, role: true, orgMemberships: { select: { id: true } } },
+    select: { id: true, role: true },
   });
   let created = 0;
   for (const u of users) {
     const exists = await prisma.tokenBalance.findUnique({ where: { userId: u.id }, select: { id: true } });
     if (exists) continue;
-    const isB =
-      u.role === "recruiter" || u.role === "enterprise" || u.role === "admin" || (u.orgMemberships?.length ?? 0) > 0;
+    const isB = u.role === "admin";
     const free = isB ? TIER_FREE.b : TIER_FREE.c;
     await prisma.tokenBalance.create({ data: { userId: u.id, balance: free, freeQuota: free, tier: isB ? "b" : "c" } });
     created++;

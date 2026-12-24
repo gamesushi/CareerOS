@@ -22,11 +22,8 @@ import {
   Handshake,
   BarChart3,
   ListChecks,
-  Building2,
-  Store,
   ChevronDown,
 } from "lucide-react";
-import { EMPLOYER_ENABLED } from "@/lib/features";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/provider";
@@ -78,26 +75,17 @@ const PERSONAL_ITEMS: readonly NavItem[] = [
   { href: "/settings", key: "nav.settings", icon: Settings },
 ];
 
-// 招聘者专属入口，仅 isRecruiter 时渲染
-const EMPLOYER_ITEMS: readonly NavItem[] = [
-  { href: "/employer/jobs", key: "nav.employerJobs", icon: Building2 },
-  { href: "/employer/jobs/manage", key: "nav.employerManageJobs", icon: ListChecks },
-  { href: "/employer/company", key: "nav.employerCompany", icon: Store },
-];
-
 const TOP_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
 ];
 
 // 精确判定导航高亮：
 // - 「岗位匹配」(/jobs) 与「在招岗位」(/jobs/active) 是平级兄弟，/jobs/active 时不该高亮 /jobs；
-// - 「发布岗位」(/employer/jobs) 与「岗位管理」(/employer/jobs/manage) 同理；
-// - 但父级在 /jobs/[id]、/employer/jobs/[id]/applications 等子页仍应高亮。
+// - 但父级在 /jobs/[id]等子页仍应高亮。
 function isNavActive(href: string, pathname: string): boolean {
   if (pathname === href) return true;
   if (!pathname.startsWith(href + "/")) return false;
   if (href === "/jobs" && pathname.startsWith("/jobs/active")) return false;
-  if (href === "/employer/jobs" && pathname.startsWith("/employer/jobs/manage")) return false;
   return true;
 }
 
@@ -105,21 +93,17 @@ export function AppSidebar({
   userName,
   userEmail,
   isAdmin = false,
-  isRecruiter = false,
   userPhoto,
 }: {
   userName: string;
   userEmail: string;
   isAdmin?: boolean;
-  /** 可发岗角色（recruiter/enterprise/admin）。由 layout 查 DB 得出，不读 JWT。 */
-  isRecruiter?: boolean;
   userPhoto?: string | null;
 }) {
   const pathname = usePathname();
   const t = useT();
   const moreActive = MORE_ITEMS.some((i) => isNavActive(i.href, pathname));
   const [moreOpen, setMoreOpen] = useState(moreActive);
-  const showEmployer = isRecruiter && EMPLOYER_ENABLED;
   const displayName = userName || t("app.defaultUser");
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r bg-sidebar">
@@ -207,30 +191,6 @@ export function AppSidebar({
             </div>
           )}
         </div>
-        {showEmployer && (
-          <div className="mt-4">
-            <p className="px-2.5 mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70">
-              {t("nav.group.employer")}
-            </p>
-            <div className="space-y-0.5">
-              {EMPLOYER_ITEMS.map(({ href, key, icon: Icon }) => (
-                <Link
-                  key={href}
-                  href={href}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
-                    isNavActive(href, pathname)
-                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-4" />
-                  <span className="flex-1 truncate">{t(key)}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
         <div className="mt-4 border-t pt-3">
           {PERSONAL_ITEMS.map(({ href, key, icon: Icon }) => {
             const active = isNavActive(href, pathname);

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import type { TFn } from "./types";
 
-// 求职者落地页（B 端暂停期间的默认首页）。
+// 求职者落地页（站点首页）。
 // 主张：先给结果——贴简历和 JD，立刻看到匹配度和缺口；注册后一键生成不编造的定制简历。
 // 目标用户：在中国 / 日本 / 美国之间找工作的跨境求职者。
 

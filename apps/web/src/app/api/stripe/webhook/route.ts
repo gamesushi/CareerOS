@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { prisma } from "@careeros/db";
-import { getStripe, subscriptionToParams, upsertSubscription, resolvePlanSlug } from "@/lib/billing/stripe";
+import { getStripe } from "@/lib/billing/stripe";
 import { grantPassFromSession } from "@/lib/billing/pass";
 
 export const runtime = "nodejs";
@@ -58,60 +58,11 @@ export async function POST(req: Request) {
 
 async function handleEvent(event: Stripe.Event): Promise<void> {
   switch (event.type) {
-    // C 端月卡 / 季卡（一次性付款）。异步支付方式（部分钱包）在 async_payment_succeeded 时才算付款完成
-    case "checkout.session.async_payment_succeeded": {
+    // 月卡 / 季卡（一次性付款）。异步支付方式（部分钱包）在 async_payment_succeeded 时才算付款完成。
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
       await grantPassFromSession(event.data.object as Stripe.Checkout.Session);
       break;
-    }
-    case "checkout.session.completed": {
-      const session = event.data.object as Stripe.Checkout.Session;
-      if (session.metadata?.kind === "pass") {
-        await grantPassFromSession(session);
-        break;
-      }
-      // 我们只关心订阅型结账；一次性结账（若有）在此忽略。
-      if (session.mode !== "subscription" || !session.subscription) return;
-      const orgId = session.metadata?.orgId;
-      const planSlug = session.metadata?.planSlug ?? "pro";
-      if (!orgId) {
-        console.error("[stripe webhook] checkout.session.completed 缺少 orgId", event.id);
-        return;
-      }
-      const subRef = session.subscription;
-      const subId = typeof subRef === "string" ? subRef : (subRef as Stripe.Subscription | null)?.id;
-      if (!subId) {
-        console.error("[stripe webhook] checkout.session.completed 缺少 subscription", event.id);
-        return;
-      }
-      const sub = await getStripe().subscriptions.retrieve(subId);
-      await upsertSubscription(subscriptionToParams(sub, orgId, planSlug));
-      break;
-    }
-    case "customer.subscription.created":
-    case "customer.subscription.updated":
-    case "customer.subscription.deleted": {
-      // Stripe 不保证事件顺序：不信任事件里的快照，向 Stripe 取订阅当前的真实状态再落库，
-      // 避免迟到的旧事件（如 past_due）覆盖较新的 active
-      const evSub = event.data.object as Stripe.Subscription;
-      const sub = await getStripe()
-        .subscriptions.retrieve(evSub.id)
-        .catch(() => evSub); // 已删除的订阅可能取不到，退回事件快照
-      const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
-      const org = await prisma.organization.findFirst({
-        where: { stripeCustomerId: customerId },
-        select: { id: true },
-      });
-      if (!org) {
-        console.error("[stripe webhook] 找不到 customer 对应的组织", { customerId, eventId: event.id });
-        return;
-      }
-      const priceId = sub.items.data[0]?.price.id ?? "";
-      const planSlug = resolvePlanSlug(priceId);
-      await upsertSubscription(subscriptionToParams(sub, org.id, planSlug));
-      break;
-    }
-    // invoice.paid / invoice.payment_failed 等：订阅状态由上面的 subscription.* 事件覆盖，
-    // 这里无需额外处理（past_due 也会经 subscription.updated 落到本地）。
     default:
       break;
   }

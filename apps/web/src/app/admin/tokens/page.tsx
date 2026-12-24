@@ -47,7 +47,7 @@ export default async function AdminTokensPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Token 管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          全局 AI 用量成本与用户额度调节。C 端一次性赠送 30,000、B 端 100,000；每日上限 C 8,000 / B 25,000，次日 UTC 0 点重置。
+          全局 AI 用量成本与用户额度调节。免费用户每月 1 日补满到 30,000，月卡 400,000；每日上限 免费 30,000 / 月卡 60,000 / 管理员 25,000，次日 UTC 0 点重置。
         </p>
       </header>
 

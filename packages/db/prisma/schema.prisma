@@ -751,6 +751,9 @@ model DiscoveredJob {
   @@map("discovered_jobs")
 }
 
+// ============ 已下线：B 端雇主发岗 / 组织 / 订阅 / 站内投递 ============
+// 下面这些模型（JobPosting、Organization*、OrganizationSubscription、JobApplication 等）对应的功能和代码已全部删除，
+// 表和数据保留，没有任何代码在读写它们。需要彻底清理时，另写一个 DROP TABLE 迁移（不可逆，先备份）。
 // ============ B 端雇主发岗（posting-only） ============
 // 与 DiscoveredJob 的关键区别：DiscoveredJob 是「每用户私有」的抓取 feed（按 userId 行级隔离），
 // JobPosting 是「全局公共」的雇主发布岗，任何候选人都能看到同一批。两者语义不同，故分表。

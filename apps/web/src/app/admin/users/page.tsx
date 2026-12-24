@@ -6,7 +6,7 @@ import type { UserRole } from "@careeros/db";
 
 export const dynamic = "force-dynamic";
 
-const ROLES: UserRole[] = ["guest", "user", "recruiter", "admin", "enterprise"];
+const ROLES: UserRole[] = ["guest", "user", "admin"];
 const STATUSES: UserStatus[] = ["active", "deleted", "banned"];
 
 function StatusBadge({ deleted, banned }: { deleted: boolean; banned: boolean }) {

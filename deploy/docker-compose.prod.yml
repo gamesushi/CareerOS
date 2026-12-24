@@ -105,7 +105,6 @@ services:
       # 这几个变量必须在 environment: 显式列出，compose 不会自动透传 .env.production 里的任意键。
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
-      STRIPE_BEND_PRICE_ID: ${STRIPE_BEND_PRICE_ID}
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}
       APP_BASE_URL: ${APP_BASE_URL:-https://ucareeros.com}
       NODE_ENV: production

@@ -83,8 +83,8 @@ describe("requireAdmin 门禁", () => {
   });
 });
 
-// B 端发岗门禁。核心不变量：角色以 DB 为准，JWT 里的 session.role 只是登录快照——
-// 用户在设置页自助切成 recruiter 后不重新登录也必须立刻放行，反之降权也必须立刻拒绝。
+// 角色门禁。核心不变量：角色以 DB 为准，JWT 里的 session.role 只是登录快照——
+// 管理员被改角色后不重新登录也必须立刻生效，反之降权也必须立刻拒绝。
 describe("requireRole 门禁", () => {
   it("DB 是 recruiter（JWT 还是旧的 user）→ 放行", async () => {
     authMock.mockResolvedValue({ user: { id: "u1", role: "user" } }); // 过期的 JWT 快照
