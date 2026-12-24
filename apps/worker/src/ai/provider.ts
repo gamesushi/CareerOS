@@ -23,13 +23,13 @@ function resolveProvider(): ProviderConfig | { name: "mock" } {
     name: "deepseek",
     baseUrl: "https://api.deepseek.com/v1",
     apiKey: process.env.DEEPSEEK_API_KEY ?? "",
-    model: process.env.DEEPSEEK_MODEL ?? "deepseek-chat",
+    model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
   };
   const openai: ProviderConfig = {
     name: "openai",
-    baseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
+    baseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
     apiKey: process.env.OPENAI_API_KEY ?? "",
-    model: process.env.OPENAI_MODEL ?? "gpt-4.1-mini",
+    model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
   };
   if (forced === "mock") return { name: "mock" };
   if (forced === "deepseek") return deepseek;

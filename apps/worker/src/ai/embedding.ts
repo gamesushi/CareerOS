@@ -12,7 +12,7 @@ export const EMBEDDING_DIMENSION = 1536;
 
 function providerInfo(): { name: "openai"; model: string } | { name: "mock"; model: string } {
   if (process.env.AI_PROVIDER !== "mock" && process.env.OPENAI_API_KEY) {
-    return { name: "openai", model: process.env.OPENAI_EMBEDDING_MODEL ?? "text-embedding-3-small" };
+    return { name: "openai", model: process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small" };
   }
   return { name: "mock", model: "mock-trigram-1536" };
 }
@@ -25,7 +25,7 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
   const provider = providerInfo();
   if (provider.name === "mock") return texts.map(trigramEmbed);
 
-  const res = await fetch(`${process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/embeddings`, {
+  const res = await fetch(`${process.env.OPENAI_BASE_URL || "https://api.openai.com/v1"}/embeddings`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
     body: JSON.stringify({ model: provider.model, input: texts.map((t) => t.slice(0, 8000)) }),

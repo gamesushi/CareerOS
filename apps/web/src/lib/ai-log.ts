@@ -43,7 +43,7 @@ export async function finishAiRun(
           data: { costTokens: amount, costUsd: new Prisma.Decimal(await costForModel(p.model, p.tokensIn ?? 0, p.tokensOut ?? 0)) },
         })
         .catch(() => {});
-      await deductTokens(run.userId, amount, "ai_run", id).catch(() => {});
+      await deductTokens(run.userId, amount, "ai_run", id).catch((e) => console.error("[billing] 扣费失败", id, e));
     }
   }
 }

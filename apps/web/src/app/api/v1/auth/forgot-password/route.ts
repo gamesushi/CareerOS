@@ -5,6 +5,7 @@ import { generateResetToken } from "@/lib/password";
 import { sendEmail, buildPasswordResetEmail } from "@/lib/email";
 import { getPublicOrigin } from "@/lib/origin";
 import { ApiError, handler, parseBody } from "@/lib/api";
+import { clientIp, ipRateLimited } from "@/lib/rate-limit";
 
 const schema = z.object({ email: z.string().email() });
 
@@ -19,14 +20,11 @@ export const POST = handler(async (req) => {
   const { email } = await parseBody(req, schema);
   const normalized = email.trim().toLowerCase();
 
-  const recent = await prisma.passwordResetToken.count({
-    where: {
-      user: { email: normalized },
-      usedAt: null,
-      createdAt: { gt: new Date(Date.now() - FORGOT_WINDOW_MS) },
-    },
-  });
-  if (recent >= FORGOT_RATE_LIMIT) {
+  // 限流按“请求次数”算（旧实现数的是未使用 token，但每次都会先删旧 token，计数永远 ≤1，等于没限）
+  if (
+    ipRateLimited(`forgot:email:${normalized}`, FORGOT_RATE_LIMIT, FORGOT_WINDOW_MS) ||
+    ipRateLimited(`forgot:ip:${clientIp(req)}`, 20, FORGOT_WINDOW_MS)
+  ) {
     throw new ApiError(429, "too_many_requests", "重置请求过于频繁，请稍后再试");
   }
 

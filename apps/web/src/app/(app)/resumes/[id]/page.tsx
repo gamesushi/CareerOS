@@ -90,7 +90,7 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ id: str
         newDoc = res.resume;
       } else {
         const data = doc[section];
-        const res = await api<{ items: any[] }>("/resumes/translate-section", {
+        const res = await api<{ items: unknown[] }>("/resumes/translate-section", {
           method: "POST",
           body: JSON.stringify({ section, data, targetLang }),
         });
@@ -124,8 +124,9 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ id: str
       };
       const sectionLabel = t(sectionKey[section] ?? "resumeDetail.secAll");
       toast.success(t("resumeDetail.translatedSection", { section: sectionLabel, lang: targetLang }));
-    } catch (err: any) {
-      toast.error(t("resumeDetail.translateFail", { msg: err?.message || t("resumeDetail.retryLater") }));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      toast.error(t("resumeDetail.translateFail", { msg: msg || t("resumeDetail.retryLater") }));
     } finally {
       setTranslatingSection(null);
     }
@@ -340,6 +341,15 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ id: str
     );
   }
 
+  // 把后端错误码翻成人话
+  function failReason(err: string | null | undefined): string {
+    if (!err) return t("common.unknownError");
+    if (err.startsWith("quota_exceeded") || err.includes("TokenQuota") || err.includes("额度")) return t("resumeDetail.failQuota");
+    if (err === "timeout") return t("resumeDetail.failTimeout");
+    if (err === "not_started") return t("resumeDetail.failNotStarted");
+    return err;
+  }
+
   if (detail.state === "failed") {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
@@ -347,8 +357,31 @@ export default function ResumeEditorPage({ params }: { params: Promise<{ id: str
           <CardContent className="space-y-3 py-8">
             <CircleAlert className="mx-auto size-8 text-destructive" />
             <p className="font-medium">{t("resumeDetail.failed")}</p>
-            <p className="text-sm text-muted-foreground">{detail.error ?? t("common.unknownError")}</p>
-            <Button variant="outline" onClick={() => router.push("/resumes")}>{t("common.back")}</Button>
+            <p className="text-sm text-muted-foreground">{failReason(detail.error)}</p>
+            <div className="flex justify-center gap-2">
+              <Button
+                onClick={async () => {
+                  const r = await api(`/resumes/${id}/regenerate`, { method: "POST" });
+                  if (r) {
+                    toast.success(t("resumeDetail.regenerateQueued"));
+                    void load();
+                  }
+                }}
+              >
+                {t("resumeDetail.regenerate")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  if (!confirm(t("resumeDetail.deleteConfirm"))) return;
+                  const r = await api(`/resumes/${id}`, { method: "DELETE" });
+                  if (r) router.push("/resumes");
+                }}
+              >
+                {t("common.delete")}
+              </Button>
+              <Button variant="ghost" onClick={() => router.push("/resumes")}>{t("common.back")}</Button>
+            </div>
           </CardContent>
         </Card>
       </div>

@@ -6,11 +6,34 @@ import { dupHitSchema } from "./dedup";
 // 日期宽松收集（YYYY / YYYY-MM / YYYY-MM-DD），由 normalizeExtractedDate 统一补全，
 // 缺月补 -01 并降置信度的规则在 worker 侧执行。
 
-export const looseDate = z
-  .string()
-  .regex(/^\d{4}(-\d{2})?(-\d{2})?$/)
-  .nullable()
-  .optional();
+// 把模型偶尔输出的“2020.05”“2020/5”“至今”“present”等整理成标准写法；整理不了的当作没有日期。
+// 旧实现遇到这类值整份抽取校验失败，用户白付两次 token。
+export function normalizeLooseDate(v: unknown): unknown {
+  if (v === undefined || v === null) return v;
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || /^(至今|现在|今|present|now|current|current\s*date|現在|現職)$/i.test(s)) return null;
+  const m = s.match(/^(\d{4})(?:[-./年](\d{1,2})(?:[-./月](\d{1,2})日?)?月?)?$/);
+  if (!m) return null;
+  const [, y, mo, d] = m;
+  if (!mo) return y;
+  const mm = Number(mo);
+  if (mm < 1 || mm > 12) return y;
+  const month = `${y}-${String(mm).padStart(2, "0")}`;
+  if (!d) return month;
+  const dd = Number(d);
+  if (dd < 1 || dd > 31) return month;
+  return `${month}-${String(dd).padStart(2, "0")}`;
+}
+
+export const looseDate = z.preprocess(
+  normalizeLooseDate,
+  z
+    .string()
+    .regex(/^\d{4}(-\d{2})?(-\d{2})?$/)
+    .nullable()
+    .optional(),
+);
 
 export const confidence = z.preprocess((v) => {
   // 兼容模型偶发用中文输出置信度（中文简历下较常见）

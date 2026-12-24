@@ -37,3 +37,24 @@ describe("normalizeCompany · 去公司后缀（中/英/日）", () => {
     expect(normalizeCompany("字节跳动有限公司")).toBe(normalizeCompany("字节跳动"));
   });
 });
+
+import { normalizeLooseDate } from "../extraction";
+import { dateStr } from "../entities";
+
+describe("日期整理与校验", () => {
+  it("整理模型输出的宽松日期", () => {
+    expect(normalizeLooseDate("2020.05")).toBe("2020-05");
+    expect(normalizeLooseDate("2020/5/3")).toBe("2020-05-03");
+    expect(normalizeLooseDate("2020年5月")).toBe("2020-05");
+    expect(normalizeLooseDate("至今")).toBeNull();
+    expect(normalizeLooseDate("present")).toBeNull();
+    expect(normalizeLooseDate("2020-13")).toBe("2020");
+    expect(normalizeLooseDate("随便")).toBeNull();
+    expect(normalizeLooseDate(undefined)).toBeUndefined();
+  });
+  it("拒绝不存在的日期", () => {
+    expect(dateStr.safeParse("2020-02-29").success).toBe(true);
+    expect(dateStr.safeParse("2021-02-29").success).toBe(false);
+    expect(dateStr.safeParse("2020-13-45").success).toBe(false);
+  });
+});

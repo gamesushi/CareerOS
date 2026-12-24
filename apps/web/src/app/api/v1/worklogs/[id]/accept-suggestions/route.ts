@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { prisma } from "@careeros/db";
+import { prisma, Prisma } from "@careeros/db";
 import { normalizeSkill } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
 
@@ -62,8 +62,8 @@ export const POST = handler(async (req, { params }) => {
       });
     }
 
-    // 清空建议（已消费）
-    await tx.workLog.update({ where: { id }, data: { aiSuggestions: undefined } });
+    // 清空建议（已消费）。注意 Prisma 里 undefined 表示“不改”，清空 Json 字段必须用 DbNull
+    await tx.workLog.update({ where: { id }, data: { aiSuggestions: Prisma.DbNull } });
     return { evidenceCount, projects: input.projectIds.length };
   });
 

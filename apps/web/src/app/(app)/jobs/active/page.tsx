@@ -163,6 +163,7 @@ export default function ActiveJobsPage() {
     if (closed !== "all") params.set("closed", closed);
     if (status !== "all") params.set("status", status);
     if (source !== "all" && source !== POSTED_SOURCE) params.set("source", source);
+    params.set("include_raw", "1"); // 悬浮完整 JD 需要原始数据
     const qs = params.toString();
 
     const [external, posted, mine] = await Promise.all([
@@ -197,6 +198,7 @@ export default function ActiveJobsPage() {
   }, [closed, status, source]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 异步拉数，setState 发生在 await 之后
     void load();
   }, [load]);
 

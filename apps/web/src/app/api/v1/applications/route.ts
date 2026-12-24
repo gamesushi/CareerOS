@@ -18,7 +18,11 @@ const createInput = z.object({
   title: z.string().min(1).max(200).optional(),
   company: z.string().max(128).optional(),
   location: z.string().max(128).optional(),
-  url: z.string().max(1000).optional(),
+  url: z
+    .string()
+    .max(1000)
+    .refine((v) => v === "" || /^https?:\/\//i.test(v), "链接须以 http:// 或 https:// 开头")
+    .optional(),
   salary: z.string().max(64).optional(),
   source: z.string().max(32).optional(),
 });

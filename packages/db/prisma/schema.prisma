@@ -187,6 +187,9 @@ model User {
   tosVersion     String?         @map("tos_version") @db.VarChar(32) // 同意的条款版本；与当前版本不一致时登录后强制重新确认
   passwordHash   String?         @map("password_hash") @db.VarChar(255) // 本地密码登录的 scrypt 哈希；null = 仅 Google/OAuth 登录（无本地密码）
   onboardingDone Boolean       @default(false) @map("onboarding_done") // 是否已走完新手引导（仪表盘据此不再提示）
+  weeklyDigest   Boolean       @default(true) @map("weekly_digest") // 是否接收每周岗位提醒邮件
+  passUntil      DateTime?     @map("pass_until") @db.Timestamptz() // C 端月卡 / 季卡有效期（为空或已过 = 免费用户）
+  passPlan       String?       @map("pass_plan") @db.VarChar(16) // 最近一次购买的方案：month | quarter
 
   accounts            Account[]
   sessions            Session[]
@@ -217,6 +220,8 @@ model User {
   passwordResetTokens PasswordResetToken[]
   tokenBalance        TokenBalance?
   tokenTransactions   TokenTransaction[]
+
+  passPurchases PassPurchase[]
 
   @@map("users")
 }
@@ -1213,4 +1218,23 @@ model AlertConfig {
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@map("alert_configs")
+}
+
+// C 端月卡 / 季卡购买记录（Stripe Checkout 一次性付款，按天数发放，不自动续费）。
+// stripe_session_id 唯一：同一笔付款的 webhook 重复投递只发放一次。
+model PassPurchase {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  plan            String   @db.VarChar(16) // month | quarter
+  days            Int
+  amount          Int // Stripe 最小货币单位（CNY 为分、JPY 为円、USD 为美分）
+  currency        String   @db.VarChar(8)
+  stripeSessionId String   @unique @map("stripe_session_id") @db.VarChar(255)
+  passUntil       DateTime @map("pass_until") @db.Timestamptz() // 本次发放后的有效期
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("pass_purchases")
 }

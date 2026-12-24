@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n/provider";
@@ -11,8 +12,17 @@ import { useT } from "@/lib/i18n/provider";
 export function EmailVerificationGate({ email }: { email: string }) {
   const t = useT();
   const [loading, setLoading] = useState(false);
+  const router = useRouter();
   const [sent, setSent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState("");
+
+  // 发送后 60 秒内不能再点，之后可以再发（旧实现发一次后按钮永久禁用）
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
 
   async function resend() {
     setLoading(true);
@@ -28,6 +38,7 @@ export function EmailVerificationGate({ email }: { email: string }) {
         setError(data?.error?.message ?? t("common.unknownError"));
       } else {
         setSent(true);
+        setCooldown(60);
       }
     } catch {
       setError(t("common.unknownError"));
@@ -48,17 +59,23 @@ export function EmailVerificationGate({ email }: { email: string }) {
         </p>
         <p className="mt-1 text-xs text-amber-700 dark:text-amber-300/80">{t("verify.gateInbox")}</p>
         <div className="mt-5 flex items-center justify-center gap-3">
-          <Button onClick={resend} disabled={loading || sent}>
-            {sent
-              ? t("verify.bannerSent")
+          <Button onClick={resend} disabled={loading || cooldown > 0}>
+            {cooldown > 0
+              ? `${t("verify.bannerSent")} (${cooldown}s)`
               : loading
                 ? t("register.loading")
                 : t("verify.bannerResend")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+            {t("verify.iVerified")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => signOut({ callbackUrl: "/login" })}>
             {t("app.logout")}
           </Button>
         </div>
+        {sent && cooldown === 0 && !error && (
+          <p className="mt-3 text-xs text-amber-700 dark:text-amber-300/80">{t("verify.notReceived")}</p>
+        )}
         {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
       </div>
     </div>

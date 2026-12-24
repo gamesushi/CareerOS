@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Target, Trash2 } from "lucide-react";
 import { useT, useLocale } from "@/lib/i18n/provider";
 import { dateLocaleFor } from "@/lib/i18n/config";
+import { PENDING_JD_KEY } from "@/lib/pending-jd";
 
 type JdRow = {
   id: string;
@@ -23,6 +24,10 @@ type JdRow = {
   createdAt: string;
   latestMatch: { id: string; matchScore: string | number; createdAt: string } | null;
 };
+
+const STUCK_MS = 3 * 60 * 1000;
+const isRunning = (jd: JdRow) => jd.status === "pending" || jd.status === "parsing";
+const isStuck = (jd: JdRow) => isRunning(jd) && Date.now() - new Date(jd.createdAt).getTime() > STUCK_MS;
 
 export default function JobsPage() {
   const router = useRouter();
@@ -34,20 +39,46 @@ export default function JobsPage() {
   const [url, setUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // 从公开匹配器注册过来的用户：预填他刚才贴的 JD
+  const [fromMatcher, setFromMatcher] = useState(false);
+  useEffect(() => {
+    try {
+      const pending = localStorage.getItem(PENDING_JD_KEY);
+      if (pending) {
+        localStorage.removeItem(PENDING_JD_KEY);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- 只在挂载时读一次浏览器存储
+        setText(pending);
+        setFromMatcher(true);
+      }
+    } catch {
+      /* 读不到存储就跳过 */
+    }
+  }, []);
+
   const load = useCallback(async () => {
     const res = await api<{ data: JdRow[] }>("/jds");
     if (res) setItems(res.data);
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 异步拉数，setState 发生在 await 之后
     void load();
   }, [load]);
 
+  // 有解析中的 JD 时轮询；只轮询“刚提交不久”的，卡住的显示重试按钮，不再无限轮询
   useEffect(() => {
-    if (!items?.some((i) => i.status === "pending" || i.status === "parsing")) return;
+    if (!items?.some((i) => isRunning(i) && !isStuck(i))) return;
     const timer = setInterval(load, 2000);
     return () => clearInterval(timer);
   }, [items, load]);
+
+  async function reparse(id: string) {
+    const r = await api(`/jds/${id}/reparse`, { method: "POST" });
+    if (r) {
+      toast.success(t("jobs.parseStarted"));
+      void load();
+    }
+  }
 
   async function importJd(body: { text?: string; url?: string }) {
     setSubmitting(true);
@@ -88,6 +119,9 @@ export default function JobsPage() {
               <TabsTrigger value="url">{t("jobs.tab.url")}</TabsTrigger>
             </TabsList>
             <TabsContent value="text" className="space-y-3 pt-2">
+              {fromMatcher && (
+                <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{t("jobs.fromMatcherHint")}</p>
+              )}
               <Textarea
                 rows={5}
                 placeholder={t("jobs.textPlaceholder")}
@@ -137,8 +171,13 @@ export default function JobsPage() {
                   {t("jobs.latestMatch", { score: Number(jd.latestMatch.matchScore).toFixed(0) })}
                 </Badge>
               )}
-              {(jd.status === "pending" || jd.status === "parsing") && (
+              {isRunning(jd) && !isStuck(jd) && (
                 <Loader2 className="size-4 animate-spin text-muted-foreground" />
+              )}
+              {(jd.status === "failed" || isStuck(jd)) && (
+                <Button size="sm" variant="outline" onClick={() => void reparse(jd.id)}>
+                  {t("imports.retry")}
+                </Button>
               )}
               {jd.status === "parsed" && (
                 <Button size="sm" onClick={() => match(jd)}>

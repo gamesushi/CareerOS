@@ -24,6 +24,11 @@ export const POST = handler(async (_req, { params }) => {
       industryCoverage: 0,
     },
   });
-  await aiQueue.add("job_match", { matchId: match.id }, { jobId: `job-match-${match.id}` });
+  try {
+    await aiQueue.add("job_match", { matchId: match.id }, { jobId: `job-match-${match.id}` });
+  } catch {
+    await prisma.jobMatch.delete({ where: { id: match.id } }).catch(() => {});
+    throw new ApiError(503, "queue_unavailable", "后台服务暂不可用，请稍后再试");
+  }
   return ok({ matchId: match.id }, 202);
 });

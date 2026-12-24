@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/client";
 import {
-  WATCH_SOURCES, JOB_CATEGORIES, JOB_ROLES, REGIONS, JOB_LANGUAGES, EXPERIENCE_LEVELS,
+  WATCH_SOURCES, SELECTABLE_WATCH_SOURCES, JOB_CATEGORIES, JOB_ROLES, REGIONS, JOB_LANGUAGES, EXPERIENCE_LEVELS,
   SOURCE_REGIONS, SOURCE_INDUSTRIES,
 } from "@careeros/shared";
 import { Button } from "@/components/ui/button";
@@ -83,6 +83,9 @@ const EMPTY_FORM = {
 const CATEGORY_FILTER_KEY = "careeros.categoryFilter";
 const ROLE_FILTER_KEY = "careeros.roleFilter";
 
+// 取当前时间（放在组件外，避免 react-hooks/purity 误报）
+const nowMs = () => Date.now();
+
 export default function MonitorPage() {
   const router = useRouter();
   const t = useT();
@@ -115,8 +118,9 @@ export default function MonitorPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [running, setRunning] = useState<string | null>(null);
-  const [runStart, setRunStart] = useState<number | null>(null);
-  const [runTick, setRunTick] = useState(0);
+  const [runElapsed, setRunElapsed] = useState(0);
+  const runStartRef = useRef<number | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [rolesOpen, setRolesOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -143,7 +147,7 @@ export default function MonitorPage() {
   const syncSourcesWithFilters = (base: typeof EMPTY_FORM, patch: Partial<typeof EMPTY_FORM>) => {
     const next = { ...base, ...patch };
     const visible = filterSources(
-      WATCH_SOURCES.map((s) => s.id),
+      SELECTABLE_WATCH_SOURCES.map((s) => s.id),
       next.sourceRegions,
       next.sourceIndustries,
     );
@@ -242,28 +246,48 @@ export default function MonitorPage() {
     }
   }
 
-  // 抓取进行时每秒 tick 一次，驱动进度条动画重渲染
+  // 抓取进行时每秒更新一次已用时间，驱动进度条
   useEffect(() => {
     if (running === null) return;
-    const id = setInterval(() => setRunTick((n) => n + 1), 1000);
+    const id = setInterval(() => {
+      if (runStartRef.current != null) setRunElapsed(nowMs() - runStartRef.current);
+    }, 1000);
     return () => clearInterval(id);
   }, [running]);
+
+  // 离开页面时停止轮询
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+  }, []);
+
+  function stopRun() {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = null;
+    runStartRef.current = null;
+    setRunning(null);
+    setRunElapsed(0);
+  }
 
   async function runNow(w: Watch) {
     const baseline = w.lastRunAt ?? null;
     setRunning(w.id);
-    setRunStart(Date.now());
-    const res = await api(`/watches/${w.id}/run`, { method: "POST" });
+    runStartRef.current = nowMs();
+    setRunElapsed(0);
+    let res: unknown = null;
+    try {
+      res = await api(`/watches/${w.id}/run`, { method: "POST" });
+    } catch {
+      res = null;
+    }
     if (!res) {
-      setRunning(null);
-      setRunStart(null);
+      stopRun();
       return;
     }
     toast.success(t("monitor.fetchTriggered"));
-    const startedAt = Date.now();
-    const iv = setInterval(async () => {
+    const startedAt = nowMs();
+    pollRef.current = setInterval(async () => {
       try {
-        const wres = await api<{ data: Watch[] }>("/watches");
+        const wres = await api<{ data: Watch[] }>("/watches", { silent: true });
         if (!wres) return;
         const u = wres.data.find((x) => x.id === w.id);
         const done =
@@ -271,28 +295,31 @@ export default function MonitorPage() {
           (baseline == null
             ? !!u.lastRunAt
             : !!u.lastRunAt && new Date(u.lastRunAt).getTime() > new Date(baseline).getTime());
-        if (done || Date.now() - startedAt > 180_000) {
-          clearInterval(iv);
-          setRunning(null);
-          setRunStart(null);
-          void load();
-          if (done && u?.lastResult) {
-            try {
-              const r = JSON.parse(u.lastResult);
-              toast.success(
-                t("monitor.fetchDone", {
-                  created: r.created ?? 0,
-                  updated: r.updated ?? 0,
-                  found: r.found ?? 0,
-                }),
-              );
-              return;
-            } catch {
-              /* 解析失败则走兜底提示 */
-            }
-          }
-          toast.success(t("monitor.fetchDoneSimple"));
+        const timedOut = nowMs() - startedAt > 180_000;
+        if (!done && !timedOut) return;
+        stopRun();
+        void load();
+        if (!done) {
+          // 超时：后台任务可能还在排队或 worker 未运行，不能报“完成”
+          toast.warning(t("monitor.fetchTimeout"));
+          return;
         }
+        if (u?.lastResult) {
+          try {
+            const r = JSON.parse(u.lastResult);
+            toast.success(
+              t("monitor.fetchDone", {
+                created: r.created ?? 0,
+                updated: r.updated ?? 0,
+                found: r.found ?? 0,
+              }),
+            );
+            return;
+          } catch {
+            /* 解析失败则走兜底提示 */
+          }
+        }
+        toast.success(t("monitor.fetchDoneSimple"));
       } catch {
         /* 轮询瞬时失败忽略，下次继续 */
       }
@@ -305,6 +332,8 @@ export default function MonitorPage() {
   }
 
   async function removeWatch(id: string) {
+    // 删除监测会连带删除它抓到的岗位
+    if (!confirm(t("monitor.deleteWatchConfirm"))) return;
     const res = await api(`/watches/${id}`, { method: "DELETE" });
     if (res) { toast.success(t("common.deleted")); void load(); }
   }
@@ -415,7 +444,7 @@ export default function MonitorPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {filterSources(
-                    WATCH_SOURCES.map((s) => s.id),
+                    SELECTABLE_WATCH_SOURCES.map((s) => s.id),
                     form.sourceRegions,
                     form.sourceIndustries,
                   ).map((id) => {
@@ -611,7 +640,7 @@ export default function MonitorPage() {
       ) : (
         <div className="space-y-2">
           {watches.map((w) => {
-            const elapsed = runStart ? Date.now() - runStart : 0;
+            const elapsed = running === w.id ? runElapsed : 0;
             const pct = Math.min(90, Math.round((elapsed / 90_000) * 90));
             return (
             <Card key={w.id}>

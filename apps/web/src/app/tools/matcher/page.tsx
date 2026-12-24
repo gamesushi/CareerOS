@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { MatcherClient } from "./matcher-client";
 
 export const metadata: Metadata = {
-  title: "履歴書 ↔ JD キーワードマッチャー · uCareerOS",
+  title: "Resume ↔ Job post match check · uCareerOS",
   description:
-    "履歴書と求人 JD を貼り付け、キーワードの一致度をリアルタイム計算。フロントエンド完結、アップロードなし。",
+    "Paste your resume and a job post to see your match and missing keywords instantly. Free, no sign-up, nothing uploaded.",
 };
 
 export default function MatcherPage() {

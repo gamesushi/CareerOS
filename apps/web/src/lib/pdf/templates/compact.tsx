@@ -36,7 +36,8 @@ export function CompactTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
     skillLine: { textAlign: "center", fontSize: 9, color: "#333" },
   }, th);
 
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  // 普通渲染函数（非组件），避免 react-hooks/static-components 报错
+  const section = (title: string, children: React.ReactNode) => (
     <View style={s.section}>
       <View style={s.sectionTitleWrap}>
         <Text style={s.sectionTitle}>{title}</Text>
@@ -56,7 +57,7 @@ export function CompactTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
         </View>
 
         {resume.work.length > 0 && (
-          <Section title={t.work}>
+          section(t.work, <>
             {resume.work.map((w, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -67,11 +68,11 @@ export function CompactTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 <Bullets items={w.highlights} size={8.5} />
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.projects.length > 0 && (
-          <Section title={t.projects}>
+          section(t.projects, <>
             {resume.projects.map((p, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -82,27 +83,27 @@ export function CompactTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 <Bullets items={p.highlights} size={8.5} />
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.awards.length > 0 && (
-          <Section title={t.awards}>
+          section(t.awards, <>
             <Bullets items={resume.awards.map((a) => `${a.title}${a.date ? `（${a.date}）` : ""}`)} size={8.5} />
-          </Section>
+          </>)
         )}
 
         {resume.skills.length > 0 && (
-          <Section title={t.skills}>
+          section(t.skills, <>
             <Text style={s.skillLine}>
               {resume.skills
                 .map((sk) => `${sk.name}`)
                 .join("　·　")}
             </Text>
-          </Section>
+          </>)
         )}
 
         {resume.education.length > 0 && (
-          <Section title={t.education}>
+          section(t.education, <>
             {resume.education.map((e, i) => (
               <View key={i} style={s.entry}>
                 <View style={s.entryHead}>
@@ -114,7 +115,7 @@ export function CompactTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 </Text>
               </View>
             ))}
-          </Section>
+          </>)
         )}
       </Page>
     </Document>

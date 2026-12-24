@@ -8,6 +8,8 @@ import { startAiRun, finishAiRun } from "@/lib/ai-log";
 import { assertAiQuota } from "@/lib/tokens";
 import { findDuplicateByUrl } from "@/lib/user-jobs";
 import { aiQueue, awaitJobResult } from "@/lib/queue";
+import { hostMatches } from "@careeros/shared";
+import { assertPublicUrl, safeFetchText, UnsafeUrlError } from "@/lib/safe-fetch";
 
 const importInput = z.object({
   url: z.string().trim().url("请填写合法的岗位链接").max(2000),
@@ -19,9 +21,13 @@ export const POST = handler(async (req) => {
   if (!/^https?:\/\//i.test(url)) {
     throw new ApiError(400, "invalid_url", "岗位链接必须以 http(s):// 开头");
   }
+  // 防 SSRF：拒绝内网 / 回环 / 元数据地址（Workday 分支会交给 worker 浏览器，同样要先拦）
+  await assertPublicUrl(url).catch((e) => {
+    throw new ApiError(400, "unsafe_url", e instanceof UnsafeUrlError ? e.message : "链接不可访问");
+  });
 
   // 先查重：已在库中就不必浪费一次抓取 + AI 调用
-  const duplicate = await findDuplicateByUrl(url);
+  const duplicate = await findDuplicateByUrl(url, userId);
 
   // Workday 等纯 fetch 拿不到的 JS 重渲染岗位页：交给 worker 无头浏览器抓取。
   // 该分支同步等待 worker 返回抽取结果，复用同一套 draft 结构。
@@ -41,7 +47,12 @@ export const POST = handler(async (req) => {
     let draft: JobDraft;
     try {
       draft = (await awaitJobResult(job.id!)) as JobDraft;
-    } catch {
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (msg.startsWith("quota_exceeded:")) {
+        throw new ApiError(402, "token_quota", msg.slice("quota_exceeded:".length));
+      }
+      if (msg === "unsafe_url") throw new ApiError(400, "unsafe_url", "链接指向内网地址，已拒绝");
       throw new ApiError(
         400,
         "fetch_empty",
@@ -82,13 +93,13 @@ const GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google
 
 /** 识别链接所属 ATS / 招聘平台，便于给出针对性的抓取出错提示。 */
 function detectAts(url: string): string | null {
-  const u = url.toLowerCase();
-  if (u.includes("myworkdayjobs.com") || u.includes("workday.com")) return "workday";
-  if (u.includes("greenhouse.io")) return "greenhouse";
-  if (u.includes("lever.co")) return "lever";
-  if (u.includes("ashbyhq.com")) return "ashby";
-  if (u.includes("smartrecruiters.com")) return "smartrecruiters";
-  if (u.includes("taleo")) return "taleo";
+  // 按主机名判断，不用 includes（否则 http://内网/?x=myworkdayjobs.com 会被当成 Workday 送进 worker 浏览器）
+  if (hostMatches(url, "myworkdayjobs.com") || hostMatches(url, "workday.com")) return "workday";
+  if (hostMatches(url, "greenhouse.io")) return "greenhouse";
+  if (hostMatches(url, "lever.co")) return "lever";
+  if (hostMatches(url, "ashbyhq.com")) return "ashby";
+  if (hostMatches(url, "smartrecruiters.com")) return "smartrecruiters";
+  if (hostMatches(url, "taleo.net")) return "taleo";
   return null;
 }
 
@@ -135,11 +146,11 @@ function extractJobPostingLd(html: string): string {
 async function fetchUrlText(url: string): Promise<string> {
   const ats = detectAts(url);
   const fetchHtml = async (ua: string) => {
-    const res = await fetch(url, {
+    const res = await safeFetchText(url, {
       headers: { "User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8,ja;q=0.7" },
-      signal: AbortSignal.timeout(20_000),
+      timeoutMs: 20_000,
     }).catch(() => null);
-    return res && res.ok ? await res.text().catch(() => "") : "";
+    return res && res.ok ? res.text : "";
   };
 
   let html = await fetchHtml(CHROME_UA);

@@ -25,7 +25,7 @@ export function getStripe(): Stripe {
 }
 
 /** 应用对外 base URL：用于拼接 success/cancel/return 回跳地址。 */
-function appBaseUrl(): string {
+export function appBaseUrl(): string {
   if (process.env.APP_BASE_URL) return process.env.APP_BASE_URL.replace(/\/$/, "");
   return process.env.NODE_ENV === "production" ? "https://ucareeros.com" : "http://localhost:3000";
 }
@@ -71,6 +71,14 @@ export async function createCheckoutSession(
 ): Promise<{ url: string }> {
   const plan = getPlan(planSlug);
   if (!plan) throw new ApiError(400, "unknown_plan", "未知套餐");
+  // 已有有效订阅时不允许再开一单（否则会产生第二个订阅、重复扣款），引导去 Billing Portal 改套餐
+  const current = await prisma.organizationSubscription.findUnique({
+    where: { orgId },
+    select: { status: true },
+  });
+  if (current && ["active", "trialing", "past_due"].includes(current.status)) {
+    throw new ApiError(409, "already_subscribed", "该组织已有订阅，请在“管理订阅”里修改套餐");
+  }
   const priceId = process.env[plan.priceIdEnv];
   if (!priceId) {
     throw new ApiError(500, "stripe_price_missing", `Stripe 价格未配置（缺少 ${plan.priceIdEnv}）`);
@@ -117,10 +125,30 @@ export interface SubscriptionUpsertParams {
   cancelAtPeriodEnd: boolean;
 }
 
-/** 把 Stripe 订阅状态幂等写入本地（按 stripeSubscriptionId upsert）。 */
+const LIVE_STATUSES = ["active", "trialing", "past_due"];
+
+/**
+ * 把 Stripe 订阅状态写入本地。一个组织只有一行（org_id 唯一），按 orgId upsert。
+ * 旧实现按 stripeSubscriptionId upsert：组织取消后重新订阅会产生新订阅 ID，
+ * 走 create 分支撞上 org_id 唯一约束，webhook 永久 500，付了钱也开通不了。
+ */
 export async function upsertSubscription(p: SubscriptionUpsertParams): Promise<void> {
+  const existing = await prisma.organizationSubscription.findUnique({
+    where: { orgId: p.orgId },
+    select: { stripeSubscriptionId: true, status: true },
+  });
+  // 旧订阅迟到的事件（例如旧订阅的 deleted）不能覆盖新订阅的有效状态
+  if (
+    existing &&
+    existing.stripeSubscriptionId !== p.stripeSubscriptionId &&
+    LIVE_STATUSES.includes(existing.status) &&
+    !LIVE_STATUSES.includes(p.status)
+  ) {
+    console.warn("[stripe] 忽略旧订阅的过期事件", { orgId: p.orgId, incoming: p.stripeSubscriptionId });
+    return;
+  }
   await prisma.organizationSubscription.upsert({
-    where: { stripeSubscriptionId: p.stripeSubscriptionId },
+    where: { orgId: p.orgId },
     create: {
       orgId: p.orgId,
       stripeCustomerId: p.stripeCustomerId,
@@ -133,6 +161,8 @@ export async function upsertSubscription(p: SubscriptionUpsertParams): Promise<v
       cancelAtPeriodEnd: p.cancelAtPeriodEnd,
     },
     update: {
+      stripeCustomerId: p.stripeCustomerId,
+      stripeSubscriptionId: p.stripeSubscriptionId,
       stripePriceId: p.stripePriceId,
       planSlug: p.planSlug,
       status: p.status,
@@ -145,8 +175,8 @@ export async function upsertSubscription(p: SubscriptionUpsertParams): Promise<v
 
 /**
  * 从 Stripe 订阅对象 + 已知 orgId/planSlug 构造落库参数。
- * 注：本 SDK 版本的 TS 类型未暴露 `current_period_start/end`（API 仍返回），
- * 故此处用受控 cast 读取这两个字段。
+ * 注：API 2025-03 起计费周期字段移到了 subscription item 上（items.data[0].current_period_*），
+ * 旧实现读订阅顶层字段，拿到 undefined，落库成 1970-01-01。这里优先读 item，兼容旧 API 再读顶层。
  */
 export function subscriptionToParams(
   sub: Stripe.Subscription,
@@ -155,7 +185,11 @@ export function subscriptionToParams(
 ): SubscriptionUpsertParams {
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const priceId = sub.items.data[0]?.price.id ?? "";
-  const raw = sub as unknown as { current_period_start?: number; current_period_end?: number };
+  const item = sub.items.data[0] as unknown as { current_period_start?: number; current_period_end?: number } | undefined;
+  const top = sub as unknown as { current_period_start?: number; current_period_end?: number };
+  const start = item?.current_period_start ?? top.current_period_start;
+  const end = item?.current_period_end ?? top.current_period_end;
+  if (!start || !end) throw new Error(`Stripe 订阅缺少计费周期字段: ${sub.id}`);
   return {
     orgId,
     stripeCustomerId: customerId,
@@ -163,8 +197,8 @@ export function subscriptionToParams(
     stripePriceId: priceId,
     planSlug,
     status: sub.status,
-    currentPeriodStart: new Date((raw.current_period_start ?? 0) * 1000),
-    currentPeriodEnd: new Date((raw.current_period_end ?? 0) * 1000),
+    currentPeriodStart: new Date(start * 1000),
+    currentPeriodEnd: new Date(end * 1000),
     cancelAtPeriodEnd: sub.cancel_at_period_end,
   };
 }

@@ -14,10 +14,17 @@ coverage
 .env
 .env.local
 .env.*.local
+**/.env
+**/.env.*
+!**/.env.example
+*.bak*
+**/*.bak*
 *.log
 .workbuddy
 
 # ---- 非部署用目录 ----
+.pw-browsers
+careerhound-research
 test
 docs
 .husky

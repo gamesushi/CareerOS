@@ -38,7 +38,8 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
     awardMarker: { width: 10, color: accent },
   }, th);
 
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  // 普通渲染函数（非组件），避免 react-hooks/static-components 报错
+  const section = (title: string, children: React.ReactNode) => (
     <View style={s.section}>
       <Text style={s.sectionTitle}>{title}</Text>
       {children}
@@ -55,7 +56,7 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
         {b.summary ? <Text style={s.summary}>{b.summary}</Text> : null}
 
         {resume.work.length > 0 && (
-          <Section title={t.work}>
+          section(t.work, <>
             {resume.work.map((w, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -66,11 +67,11 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
                 <Bullets items={w.highlights} />
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.projects.length > 0 && (
-          <Section title={t.projects}>
+          section(t.projects, <>
             {resume.projects.map((p, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -84,22 +85,22 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
                 ) : null}
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.awards.length > 0 && (
-          <Section title={t.awards}>
+          section(t.awards, <>
             {resume.awards.map((a, i) => (
               <View key={i} style={s.awardRow}>
                 <Text style={s.awardMarker}>▸</Text>
                 <Text style={{ flex: 1 }}>{a.title}{a.date ? `（${a.date}）` : ""}</Text>
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.skills.length > 0 && (
-          <Section title={t.skills}>
+          section(t.skills, <>
             <View style={s.skillRow}>
               {resume.skills.map((sk, i) => (
                 <Text key={i} style={s.skillChip}>
@@ -107,11 +108,11 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
                 </Text>
               ))}
             </View>
-          </Section>
+          </>)
         )}
 
         {resume.education.length > 0 && (
-          <Section title={t.education}>
+          section(t.education, <>
             {resume.education.map((e, i) => (
               <View key={i} style={s.entry}>
                 <View style={s.entryHead}>
@@ -123,7 +124,7 @@ export function ModernTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }:
                 </Text>
               </View>
             ))}
-          </Section>
+          </>)
         )}
       </Page>
     </Document>

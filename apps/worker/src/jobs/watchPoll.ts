@@ -110,14 +110,22 @@ export async function handleWatchPollJob(
   const boardCache = new Map<string, SourceJob[]>();
 
   for (const watch of watches) {
+    // 没有任何来源的 watch（如系统建的“我的收录”）不抓取，也绝不能做停招差集：
+    // 否则手动收录的岗位会全部被标停招，14 天后被删除
+    if (watch.sources.length === 0) continue;
     // 定时扫描时只处理到期任务；手动触发（watchId 指定）不受间隔限制
     if (!watchId && watch.lastRunAt) {
       const dueAt = watch.lastRunAt.getTime() + watch.intervalMinutes * 60_000;
       if (dueAt > now.getTime()) continue;
     }
     scanned++;
+    // 本 watch 开始前的累计值，用于算出“本 watch 自己”的新增/更新数（旧实现写的是整轮累计）
+    const before = { created, updated, closed, deleted, found };
 
     const errors: string[] = [];
+    // 本轮抓取报错的来源，以及各来源抓回的原始条数：只有“成功且非空”的来源才做停招判定
+    const failedSources = new Set<string>();
+    const rawCountBySource = new Map<string, number>();
     // 本轮各来源实际抓到的 externalId，用于差集判定停招
     const seenBySource = new Map<string, Set<string>>();
     for (const sourceId of watch.sources) {
@@ -149,7 +157,8 @@ export async function handleWatchPollJob(
           // 多关键词展开型（如 Indeed 国际/日本）：一次轮询按 sourceId 缓存一次，
           // 覆盖所有 watch 关键词（含翻页）。watch 信任其相关性、跳过逐关键词文本过滤，
           // 否则源内部的关键词/同义词展开会被 "title 必须含 watch 关键词" 误删。
-          const manyKey = `many:${sourceId}`;
+          // 缓存键必须带上关键词：不同用户的 watch 关键词不同，旧实现只按来源缓存，后来者拿到的是别人的结果
+          const manyKey = `many:${sourceId}:${[...watch.keywords].map((k) => k.trim().toLowerCase()).sort().join("|")}`;
           if (!boardCache.has(manyKey)) {
             boardCache.set(
               manyKey,
@@ -171,6 +180,7 @@ export async function handleWatchPollJob(
           );
           didFetch = true;
         }
+          rawCountBySource.set(sourceId, (rawCountBySource.get(sourceId) ?? 0) + jobs.length);
           // 通用兜底：部分适配器（如米哈游 Playwright DOM 抓取）无法按 keyword 过滤，
           // 返回全量岗位。worker 层必须保证岗位 title/snippet 命中监测关键词才入库。
           // searchMany 来源已按关键词返回相关结果，跳过文本过滤（skipKwFilter）。
@@ -266,6 +276,7 @@ export async function handleWatchPollJob(
             found += rows.length;
           }
         } catch (e) {
+          failedSources.add(sourceId);
           errors.push(`${sourceId}/${keyword}: ${e instanceof Error ? e.message : String(e)}`);
         }
         // 仅在实际发起网络请求时礼貌延迟；缓存命中的关键词迭代（复用整板结果）跳过延迟，
@@ -282,7 +293,16 @@ export async function handleWatchPollJob(
       select: { id: true, source: true, externalId: true },
     });
     const toClose: string[] = [];
+    const activeSources = new Set(watch.sources);
     for (const j of live) {
+      // 用户已从 watch 里去掉的来源：照旧下架
+      if (!activeSources.has(j.source)) {
+        toClose.push(j.id);
+        continue;
+      }
+      // 来源本轮报错、被拦截或一条都没抓回来：无法判断岗位是否真的下架，跳过。
+      // 旧实现会把这个来源的岗位全部标停招，14 天后删除。
+      if (failedSources.has(j.source) || (rawCountBySource.get(j.source) ?? 0) === 0) continue;
       const seen = seenBySource.get(j.source);
       if (!seen || !seen.has(j.externalId)) toClose.push(j.id);
     }
@@ -306,7 +326,13 @@ export async function handleWatchPollJob(
       data: {
         lastRunAt: now,
         lastError: errors.length ? errors.join("；").slice(0, 1000) : null,
-        lastResult: JSON.stringify({ scanned, created, updated, closed, deleted, found }),
+        lastResult: JSON.stringify({
+          created: created - before.created,
+          updated: updated - before.updated,
+          closed: closed - before.closed,
+          deleted: deleted - before.deleted,
+          found: found - before.found,
+        }),
       },
     });
   }

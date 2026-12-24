@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@careeros/db";
 import { sendEmail, buildOtpEmail } from "@/lib/email";
 import { ApiError, handler, parseBody } from "@/lib/api";
+import { clientIp, ipRateLimited } from "@/lib/rate-limit";
 
 const schema = z.object({ email: z.string().email() });
 
@@ -18,10 +19,13 @@ export const POST = handler(async (req) => {
   const { email } = await parseBody(req, schema);
   const normalized = email.trim().toLowerCase();
 
-  const recent = await prisma.emailOtp.count({
-    where: { email: normalized, createdAt: { gt: new Date(Date.now() - OTP_WINDOW_MS) } },
-  });
-  if (recent >= OTP_RESEND_LIMIT) {
+  // 旧实现数 emailOtp 行数，但发新码前会删光旧码，计数永远 ≤1，限流不生效。
+  // 改为按请求次数限流：同邮箱 60 秒 1 次、10 分钟 5 次；同 IP 10 分钟 30 次。
+  if (
+    ipRateLimited(`otp:cool:${normalized}`, 1, 60_000) ||
+    ipRateLimited(`otp:email:${normalized}`, OTP_RESEND_LIMIT, OTP_WINDOW_MS) ||
+    ipRateLimited(`otp:ip:${clientIp(req)}`, 30, OTP_WINDOW_MS)
+  ) {
     throw new ApiError(429, "too_many_requests", "验证码发送过于频繁，请稍后再试");
   }
 

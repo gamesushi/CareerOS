@@ -1,6 +1,7 @@
 import { prisma } from "@careeros/db";
 import { projectInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, toDate, ApiError } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 
 export const GET = handler(async (req) => {
   const { userId } = await requireUser();
@@ -20,6 +21,7 @@ export const GET = handler(async (req) => {
 export const POST = handler(async (req) => {
   const { userId } = await requireUser();
   const input = await parseBody(req, projectInput);
+  await assertOwned("skill", userId, input.skillIds);
 
   if (input.experienceId) {
     const exp = await prisma.careerExperience.findFirst({

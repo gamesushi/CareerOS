@@ -4,6 +4,7 @@
 import { prisma } from "@careeros/db";
 import { jobPostingStatusInput, EMPLOYER_ROLES } from "@careeros/shared";
 import { handler, ok, parseBody, requireRole, ApiError } from "@/lib/api";
+import { assertOrgActivePostingQuota } from "@/lib/limits";
 
 export const PATCH = handler(async (req, { params }) => {
   const { userId } = await requireRole(EMPLOYER_ROLES);
@@ -12,9 +13,13 @@ export const PATCH = handler(async (req, { params }) => {
 
   const own = await prisma.jobPosting.findFirst({
     where: { id, postedByUserId: userId },
-    select: { id: true, reviewStatus: true },
+    select: { id: true, reviewStatus: true, status: true, orgId: true },
   });
   if (!own) throw new ApiError(404, "not_found", "岗位不存在");
+  // 草稿转发布、下架后重开都会新占一个在招名额，必须校验（旧实现只在创建时校验，可绕过上限）
+  if (input.status === "open" && own.status !== "open" && own.orgId) {
+    await assertOrgActivePostingQuota(own.orgId);
+  }
 
   const updated = await prisma.jobPosting.update({
     where: { id },

@@ -11,27 +11,21 @@ function fmtMonth(d: Date) {
   return d.toISOString().slice(0, 7);
 }
 
-function dueLabel(d: Date): { text: string; tone: "over" | "today" | "soon" } {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const day = new Date(d);
-  day.setHours(0, 0, 0, 0);
-  const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
-  if (diff < 0) return { text: `逾期 ${-diff} 天`, tone: "over" };
-  if (diff === 0) return { text: "今天", tone: "today" };
-  return { text: `${diff} 天后`, tone: "soon" };
+// nextActionAt 由前端按“YYYY-MM-DD 的 UTC 零点”存入，这里也按 UTC 日期比较，避免服务器时区造成差一天
+function dueLabel(d: Date, t: (k: string, p?: Record<string, string | number>) => string): { text: string; tone: "over" | "today" | "soon" } {
+  const dayOf = (x: Date) => Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
+  const diff = Math.round((dayOf(d) - dayOf(new Date())) / 86_400_000);
+  if (diff < 0) return { text: t("dashboard.overdue", { days: -diff }), tone: "over" };
+  if (diff === 0) return { text: t("dashboard.dueToday"), tone: "today" };
+  return { text: t("dashboard.dueIn", { days: diff }), tone: "soon" };
 }
-
-const STAGE_CN: Record<string, string> = {
-  considering: "想投", applied: "已投递", screening: "筛选中", interview: "面试中", offer: "Offer", rejected: "已结束",
-};
 
 export default async function DashboardPage() {
   const t = await getT();
   const session = await getSession();
   const userId = session!.user.id;
 
-  const [user, expCount, projCount, skillCount, achCount, experiences, projects, newMatches, todos] =
+  const [user, expCount, projCount, skillCount, achCount, experiences, projects, newMatches, todos, appCount, watchCount] =
     await Promise.all([
       prisma.user.findUnique({ where: { id: userId }, include: { careerProfile: true } }),
       prisma.careerExperience.count({ where: { userId, deletedAt: null } }),
@@ -52,21 +46,25 @@ export default async function DashboardPage() {
       }),
       // 今日新匹配：未下架、已评分、未处理（status=new）的高分发现岗位
       prisma.discoveredJob.findMany({
-        where: { userId, takenDownAt: null, status: "new", matchScore: { not: null } },
+        where: { userId, takenDownAt: null, closedAt: null, status: "new", matchScore: { not: null } },
         orderBy: [{ matchScore: "desc" }, { createdAt: "desc" }],
         take: 5,
         select: { id: true, title: true, company: true, url: true, matchScore: true },
       }),
       // 下一步待办：有 nextActionAt 的申请，按时间升序（逾期在前）
       prisma.application.findMany({
-        where: { userId, nextActionAt: { not: null } },
+        // 已拿 offer / 已结束的申请不再出现在待办里
+        where: { userId, nextActionAt: { not: null }, stage: { notIn: ["offer", "rejected"] } },
         orderBy: { nextActionAt: "asc" },
         take: 6,
         select: { id: true, title: true, company: true, stage: true, nextAction: true, nextActionAt: true },
       }),
+      prisma.application.count({ where: { userId } }),
+      prisma.jobWatch.count({ where: { userId, sources: { isEmpty: false } } }),
     ]);
 
-  const isEmpty = expCount + projCount + skillCount + achCount === 0;
+  // 只有档案、申请、监测都为空才显示新手引导；旧实现只看档案，有申请和监测的用户也会被挡在空状态页
+  const isEmpty = expCount + projCount + skillCount + achCount + appCount + watchCount === 0;
 
   // 用户证件照（base64 dataURL，存于 careerProfile.personal.photo），用于总览头像。
   const photo =
@@ -134,11 +132,11 @@ export default async function DashboardPage() {
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">今日新匹配</CardTitle>
-              <Link href="/monitor" className="text-xs text-primary hover:underline">去监测 →</Link>
+              <CardTitle className="text-base">{t("dashboard.latestMatches")}</CardTitle>
+              <Link href="/monitor" className="text-xs text-primary hover:underline">{t("dashboard.goMonitor")}</Link>
             </CardHeader>
             <CardContent className="space-y-2">
-              {newMatches.length === 0 && <p className="text-sm text-muted-foreground">暂无已评分的新岗位，去监测页点「按匹配度评分」。</p>}
+              {newMatches.length === 0 && <p className="text-sm text-muted-foreground">{t("dashboard.noMatches")}</p>}
               {newMatches.map((j) => (
                 <a key={j.id} href={j.url ?? "#"} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent/40">
                   <span
@@ -159,13 +157,13 @@ export default async function DashboardPage() {
 
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">下一步待办</CardTitle>
-              <Link href="/applications" className="text-xs text-primary hover:underline">去看板 →</Link>
+              <CardTitle className="text-base">{t("dashboard.nextActions")}</CardTitle>
+              <Link href="/applications" className="text-xs text-primary hover:underline">{t("dashboard.goBoard")}</Link>
             </CardHeader>
             <CardContent className="space-y-2">
-              {todos.length === 0 && <p className="text-sm text-muted-foreground">暂无待办。在申请详情里设「下一步」即可出现在这里。</p>}
+              {todos.length === 0 && <p className="text-sm text-muted-foreground">{t("dashboard.noActions")}</p>}
               {todos.map((a) => {
-                const due = a.nextActionAt ? dueLabel(a.nextActionAt) : null;
+                const due = a.nextActionAt ? dueLabel(a.nextActionAt, t) : null;
                 return (
                   <Link key={a.id} href={`/applications/${a.id}`} className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-accent/40">
                     {due && (
@@ -178,7 +176,7 @@ export default async function DashboardPage() {
                       </span>
                     )}
                     <span className="min-w-0 flex-1 truncate">
-                      <span className="font-medium">{a.nextAction ?? STAGE_CN[a.stage]}</span>
+                      <span className="font-medium">{a.nextAction ?? t(`apps.stage.${a.stage}`)}</span>
                       <span className="text-muted-foreground"> · {a.title}{a.company ? ` @ ${a.company}` : ""}</span>
                     </span>
                   </Link>

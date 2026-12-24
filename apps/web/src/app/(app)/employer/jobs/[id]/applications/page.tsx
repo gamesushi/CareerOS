@@ -24,18 +24,20 @@ export default async function ApplicationsPage({ params }: { params: Promise<{ i
     redirect("/settings?employer=1");
   }
 
+  let posting: Awaited<ReturnType<typeof requireEmployerOnPosting>>;
+  let applications: Awaited<ReturnType<typeof listApplicationsForPosting>>;
   try {
-    const posting = await requireEmployerOnPosting(id, session.user.id);
-    const applications = await listApplicationsForPosting(id);
-    return (
-      <ApplicationInbox
-        posting={{ id: posting.id, title: posting.title, company: posting.company }}
-        initial={applications.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() }))}
-      />
-    );
+    posting = await requireEmployerOnPosting(id, session.user.id);
+    applications = await listApplicationsForPosting(id);
   } catch (e) {
     if (e instanceof ApiError && e.status === 403) redirect("/employer/jobs");
     if (e instanceof ApiError && e.status === 404) notFound();
     throw e;
   }
+  return (
+    <ApplicationInbox
+      posting={{ id: posting.id, title: posting.title, company: posting.company }}
+      initial={applications.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() }))}
+    />
+  );
 }

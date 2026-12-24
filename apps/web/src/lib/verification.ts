@@ -11,6 +11,17 @@ export interface IssueResult {
 }
 
 /**
+ * 是否强制“先验证邮箱才能用”。
+ * 生产环境没配 SMTP 时邮件根本发不出去，强制拦截会把所有新用户永久锁在门外，所以这时不拦。
+ * 也可以用 REQUIRE_EMAIL_VERIFICATION=false 手动关闭。
+ */
+export function emailVerificationRequired(): boolean {
+  if (process.env.REQUIRE_EMAIL_VERIFICATION === "false") return false;
+  if (process.env.NODE_ENV === "production" && !process.env.SMTP_HOST) return false;
+  return true;
+}
+
+/**
  * 生成并发送邮箱验证邮件。
  * - 复用 VerificationToken 表：DB 仅存 SHA-256(token)，原始 token 只出现在验证链接里。
  * - 限流：距上次发信不足冷却期则抛 ApiError(429)。
@@ -38,10 +49,15 @@ export async function issueVerificationEmail(email: string, origin?: string): Pr
 
   const base = origin ?? process.env.APP_URL ?? "https://ucareeros.com";
   const verifyUrl = `${base}/verify-email?token=${raw}`;
-  const { sent } = await sendEmail({ to: normalized, ...buildEmailVerificationEmail(verifyUrl) });
+  const { sent, error } = await sendEmail({ to: normalized, ...buildEmailVerificationEmail(verifyUrl) });
   if (!sent) {
     if (process.env.NODE_ENV !== "production") {
       return { devVerifyUrl: verifyUrl };
+    }
+    if (error) {
+      // SMTP 配了但发送失败：如实告诉用户，并删掉这条 token，让用户能马上重试（不被冷却挡住）
+      await prisma.verificationToken.deleteMany({ where: { identifier: normalized, token: hashed } });
+      throw new ApiError(503, "email_unavailable", "验证邮件发送失败，请稍后重试");
     }
     console.warn("[verification] SMTP 未配置，验证邮件未发送");
   }

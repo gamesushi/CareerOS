@@ -19,6 +19,8 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [sentEmail, setSentEmail] = useState("");
   const [devVerifyUrl, setDevVerifyUrl] = useState("");
+  // 从哪里来就回哪里去（例如公开匹配器 → /jobs），只接受站内路径
+  const [next, setNext] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,6 +48,8 @@ export default function RegisterPage() {
         return;
       }
       // 注册成功：不自动登录，引导用户先完成邮箱验证（PIPL 邮箱确认）。
+      const n = new URLSearchParams(window.location.search).get("next") ?? "";
+      setNext(n.startsWith("/") && !n.startsWith("//") ? n : "");
       setSentEmail(email);
       setDevVerifyUrl(data?.devVerifyUrl ?? "");
       setLoading(false);
@@ -73,7 +77,7 @@ export default function RegisterPage() {
               </p>
             )}
             <Button asChild className="w-full">
-              <Link href="/login">{t("register.checkInbox")}</Link>
+              <Link href={next ? `/login?callbackUrl=${encodeURIComponent(next)}` : "/login"}>{t("register.checkInbox")}</Link>
             </Button>
           </CardContent>
         </Card>

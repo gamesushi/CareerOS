@@ -11,8 +11,11 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import { AccountDanger } from "./account-danger";
 import { AccountExport } from "./account-export";
 import { EmployerRole } from "./employer-role";
+import { dateLocaleFor } from "@/lib/i18n/config";
+import { WeeklyDigestToggle } from "./weekly-digest-toggle";
+import { EMPLOYER_ENABLED } from "@/lib/features";
 import { TokenCard } from "./token-card";
-import { getTokenStatus, TIERS } from "@/lib/tokens";
+import { getTokenStatus } from "@/lib/tokens";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -36,7 +39,7 @@ export default async function SettingsPage() {
     // 角色查 DB：session 里的 role 是登录快照，切换后不重登会显示过期状态
     prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true, onboardingDone: true },
+      select: { role: true, onboardingDone: true, weeklyDigest: true, passUntil: true, passPlan: true },
     }),
     // Token 额度：首次访问惰性创建并发放免费额度（getTokenStatus 内部 upsert）
     getTokenStatus(userId),
@@ -118,12 +121,33 @@ export default async function SettingsPage() {
         </Button>
       </section>
 
-      <EmployerRole role={me?.role ?? "user"} />
+      {/* B 端暂停期间不再引导用户开启招聘身份；已是招聘者的用户仍可见，方便关掉 */}
+      {(EMPLOYER_ENABLED || (me?.role && me.role !== "user")) && <EmployerRole role={me?.role ?? "user"} />}
+
+      {/* 月卡状态：有效期内显示到期日，否则引导去价格页 */}
+      <section className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold">{t("pricing.statusTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {me?.passUntil && me.passUntil > new Date()
+              ? t("pricing.activeUntil", {
+                  plan: t(me.passPlan === "quarter" ? "pricing.quarter" : "pricing.month"),
+                  date: me.passUntil.toLocaleDateString(dateLocaleFor(locale)),
+                })
+              : t("pricing.onFree")}
+          </p>
+        </div>
+        <Link href="/pricing" className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+          {me?.passUntil && me.passUntil > new Date() ? t("pricing.extend") : t("pricing.upgrade")}
+        </Link>
+      </section>
+
+      <WeeklyDigestToggle initial={me?.weeklyDigest ?? true} />
 
       <TokenCard
         balance={tokStatus.balance}
         tier={tokStatus.tier}
-        tierLabel={TIERS[tokStatus.tier].label}
+        tierLabel={t(tokStatus.tier === "b" ? "tokens.tierB" : tokStatus.tier === "p" ? "tokens.tierP" : "tokens.tierC")}
         freeQuota={tokStatus.freeQuota}
         dailyCap={tokStatus.dailyCap}
         dailyUsed={tokStatus.dailyUsed}

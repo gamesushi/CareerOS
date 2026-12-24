@@ -3,12 +3,30 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useT } from "@/lib/i18n/provider";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+
+const pending = new Map<string, Promise<{ ok: boolean; message?: string }>>();
+function verifyOnce(token: string) {
+  let p = pending.get(token);
+  if (!p) {
+    p = fetch("/api/v1/auth/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true } : { ok: false, message: data?.error?.message as string | undefined };
+      })
+      .catch(() => ({ ok: false }));
+    pending.set(token, p);
+  }
+  return p;
+}
 
 function VerifyForm() {
   const t = useT();
@@ -22,33 +40,17 @@ function VerifyForm() {
   useEffect(() => {
     if (!token) return;
     let active = true;
-    (async () => {
-      try {
-        const res = await fetch("/api/v1/auth/verify-email", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (active) {
-            setStatus("error");
-            setError(data?.error?.message ?? t("verify.invalid"));
-          }
-        } else if (active) {
-          setStatus("success");
-        }
-      } catch {
-        if (active) {
-          setStatus("error");
-          setError(t("verify.invalid"));
-        }
-      }
-    })();
+    // 同一个 token 只请求一次：token 用过即删除，第二次请求必然返回“无效”，
+    // 旧实现在 StrictMode 双跑或切换语言时会重发，导致验证成功后却显示“链接无效”。
+    verifyOnce(token).then((r) => {
+      if (!active) return;
+      setStatus(r.ok ? "success" : "error");
+      if (!r.ok) setError(r.message ?? "");
+    });
     return () => {
       active = false;
     };
-  }, [token, t]);
+  }, [token]);
 
   return (
     <Card className="w-full max-w-sm">
@@ -70,18 +72,15 @@ function VerifyForm() {
             <p className="text-sm text-muted-foreground">{t("verify.success")}</p>
             <Button
               className="w-full"
-              onClick={async () => {
-                await signOut({ redirect: false });
-                router.push("/login");
-              }}
+              onClick={() => router.push("/dashboard")}
             >
-              {t("verify.goLogin")}
+              {t("verify.continue")}
             </Button>
           </>
         )}
         {status === "error" && (
           <>
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-sm text-destructive">{error || t("verify.invalid")}</p>
             <Button asChild className="w-full">
               <Link href="/login">{t("verify.goLogin")}</Link>
             </Button>

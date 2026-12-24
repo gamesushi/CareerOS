@@ -25,10 +25,16 @@ export interface LocaleMeta {
   htmlLang: string;
 }
 
+// 只开放翻译完整的三种语言（目标用户是中日美跨境求职者）。
+// 其余语言文件保留，补译完成后再放回这个列表；已选了这些语言的用户会回退到英文。
 export const LOCALES: LocaleMeta[] = [
   { code: "en", label: "English", htmlLang: "en" },
   { code: "zh-CN", label: "简体中文", htmlLang: "zh-Hans" },
   { code: "ja", label: "日本語", htmlLang: "ja" },
+];
+
+/** 暂未开放的语言（翻译不完整）。 */
+export const PENDING_LOCALES: LocaleMeta[] = [
   { code: "zh-TW", label: "繁體中文", htmlLang: "zh-Hant" },
   { code: "ko", label: "한국어", htmlLang: "ko" },
   { code: "fr", label: "Français", htmlLang: "fr" },

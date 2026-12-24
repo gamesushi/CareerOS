@@ -4,6 +4,7 @@ import { jdImportInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
 import { putObject } from "@/lib/s3";
 import { aiQueue } from "@/lib/queue";
+import { safeFetchText, UnsafeUrlError } from "@/lib/safe-fetch";
 
 // JD 三态导入：JSON {text|url} 或 multipart 文件
 
@@ -46,19 +47,26 @@ export const POST = handler(async (req) => {
       status: "pending",
     },
   });
-  await aiQueue.add("jd_parse", { jdId: jd.id }, { jobId: `jd-parse-${jd.id}` });
+  try {
+    await aiQueue.add("jd_parse", { jdId: jd.id }, { jobId: `jd-parse-${jd.id}` });
+  } catch {
+    // 队列不可用：标为失败，列表里可直接点“重试”
+    await prisma.jobDescription.update({ where: { id: jd.id }, data: { status: "failed" } });
+    throw new ApiError(503, "queue_unavailable", "后台服务暂不可用，请稍后在列表里重试");
+  }
   return ok({ jdId: jd.id, status: jd.status }, 202);
 });
 
 async function fetchUrlText(url: string): Promise<string> {
-  const res = await fetch(url, {
+  const res = await safeFetchText(url, {
     headers: { "User-Agent": "Mozilla/5.0 (compatible; uCareerOS/0.1)" },
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   }).catch((e) => {
-    throw new ApiError(400, "fetch_failed", `抓取链接失败：${e.message}`);
+    if (e instanceof UnsafeUrlError) throw new ApiError(400, "unsafe_url", e.message);
+    throw new ApiError(400, "fetch_failed", `抓取链接失败：${e instanceof Error ? e.message : String(e)}`);
   });
   if (!res.ok) throw new ApiError(400, "fetch_failed", `抓取链接失败：HTTP ${res.status}`);
-  const html = await res.text();
+  const html = res.text;
   // 粗提正文：去 script/style/tag，保留换行结构。招聘站反爬严重时建议直接粘贴文本。
   const text = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
