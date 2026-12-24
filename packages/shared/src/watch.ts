@@ -335,6 +335,13 @@ export const JOB_ROLES = [
   { id: "gen_ops", category: "general" },
   { id: "gen_marketing", category: "general" },
   { id: "gen_sales", category: "general" },
+  { id: "gen_hr", category: "general" },
+  { id: "gen_finance", category: "general" },
+  { id: "gen_legal", category: "general" },
+  { id: "gen_support", category: "general" },
+  { id: "gen_supply", category: "general" },
+  { id: "gen_project", category: "general" },
+  { id: "hw_embedded", category: "general" },
 ] as const;
 
 export const jobRoleIds = JOB_ROLES.map((r) => r.id) as [string, ...string[]];

@@ -1217,5 +1217,12 @@
   "pricing.extend": "续买",
   "tokens.tierP": "月卡",
   "monitor.sourceBroken": "这个来源最近连续抓取失败，暂时可能没有新岗位",
-  "monitor.sourceBrokenShort": "暂不可用"
+  "monitor.sourceBrokenShort": "暂不可用",
+  "role.gen_hr": "人力资源/招聘",
+  "role.gen_finance": "财务/会计",
+  "role.gen_legal": "法务/合规",
+  "role.gen_support": "客服/客户成功",
+  "role.gen_supply": "供应链/物流",
+  "role.gen_project": "项目/项目群管理",
+  "role.hw_embedded": "硬件/嵌入式/半导体"
 }

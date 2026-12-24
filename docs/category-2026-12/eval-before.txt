@@ -1,0 +1,12 @@
+total 1950 noRole 657
+cats {"general":878,"tech":642,"ai":468,"game":269,"finance":144}
+roles {"gen_sales":308,"gen_marketing":258,"gen_ops":238,"gen_design":217,"ai_llm":197,"ai_cv_nlp":189,"ai_agent":122,"gen_product":118,"tech_qa":99,"ai_algo":87,"tech_ai":84,"game_design":83,"fin_risk":78,"game_art":45,"tech_backend":41,"game_client":41,"tech_devops":30,"tech_mobile":28,"tech_data":27,"tech_security":20,"game_producer":16,"fin_ibd":13,"tech_frontend":12,"fin_asset":8,"game_qa":8,"fin_quant_research":6,"game_ops":5,"fin_research":3}
+exp {"senior":482,"lead":455,"junior":128,"mid":1}
+nonSoftwareEngineer→tech 11 [
+  '资深活动策划商务',
+  '资深活动策划商务',
+  'Advanced Process Engineer I',
+  'Process Engineer I',
+  'Principal Facilities Electrical Engineer (High Voltage)'
+]
+PM→lead 169

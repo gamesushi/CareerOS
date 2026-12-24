@@ -1,0 +1,11 @@
+total 1950 noRole 616
+cats {"general":969,"tech":568,"game":364,"ai":248,"finance":129}
+roles {"gen_sales":207,"gen_ops":183,"gen_marketing":120,"gen_product":114,"game_design":83,"gen_finance":81,"tech_ai":75,"ai_algo":75,"ai_agent":71,"gen_supply":69,"gen_project":60,"fin_risk":49,"gen_hr":48,"ai_llm":44,"hw_embedded":44,"game_art":42,"gen_design":36,"tech_qa":31,"game_client":28,"tech_backend":25,"gen_legal":22,"gen_support":19,"tech_data":18,"tech_security":17,"tech_devops":17,"tech_mobile":16,"game_producer":14,"fin_ibd":11,"game_qa":6,"tech_frontend":4,"game_ops":3,"fin_asset":3,"ai_cv_nlp":2,"fin_research":1}
+exp {"senior":501,"lead":278,"junior":102,"mid":49}
+nonSoftwareEngineer→tech 4 [
+  '资深活动策划商务',
+  '资深活动策划商务',
+  'Electrical Engineer, Robotics',
+  'Mechanical Engineer, Hardware Systems'
+]
+PM→lead 11
