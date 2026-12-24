@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Send, Check, X, Save } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { api } from "@/lib/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,9 @@ const QUICK_CMDS = [
   { label: "译成英文", text: "把这部分翻译成符合美国 ATS 习惯的英文，用动词开头的要点句。" },
   { label: "贴合 JD", text: "对照目标 JD，调整措辞和排序，突出匹配点（不编造）。" },
 ];
+
+const STORE_KEY = "careeros.ws.chat.v1";
+const GAP_PROMPT = "请对照目标 JD 做缺口诊断：哪些要求文档里已有证据，哪些没有；没有的合并成一个编号问题清单问我。";
 
 const REVISED_RE = /<<<REVISED>>>\n?([\s\S]*?)\n?<<<END>>>/;
 
@@ -48,6 +52,30 @@ export function AiPanel({
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ revised: string; original: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
+
+  // 对话和 JD 保存在本机浏览器里，刷新不丢（换设备不同步）
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const o = JSON.parse(raw) as { msgs?: Msg[]; jd?: string };
+        if (Array.isArray(o.msgs)) setMsgs(o.msgs.slice(-40));
+        if (typeof o.jd === "string") setJd(o.jd);
+      }
+    } catch {
+      /* 忽略损坏的缓存 */
+    }
+    restored.current = true;
+  }, []);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ msgs: msgs.slice(-40), jd }));
+    } catch {
+      /* 存储已满则放弃 */
+    }
+  }, [msgs, jd]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -128,8 +156,14 @@ export function AiPanel({
         {msgs.map((m, i) => {
           const { text } = m.role === "assistant" ? splitReply(m.content) : { text: m.content };
           return (
-            <div key={i} className={cn("whitespace-pre-wrap rounded-lg px-3 py-2", m.role === "user" ? "ml-6 bg-primary/10" : "mr-6 bg-muted")}>
-              {text || "（见下方修改稿）"}
+            <div key={i} className={cn("rounded-lg px-3 py-2", m.role === "user" ? "whitespace-pre-wrap" : "",m.role === "user" ? "ml-6 bg-primary/10" : "mr-6 bg-muted")}>
+              {m.role === "assistant" ? (
+                <div className="space-y-2 [&_li]:ml-4 [&_ol]:list-decimal [&_ul]:list-disc [&_p]:leading-relaxed">
+                  <ReactMarkdown>{text || "（见下方修改稿）"}</ReactMarkdown>
+                </div>
+              ) : (
+                text
+              )}
             </div>
           );
         })}
@@ -193,6 +227,11 @@ export function AiPanel({
             <Send className="size-4" />
           </Button>
         </div>
+        {mode === "coach" && jd.trim() && (
+          <button disabled={busy} onClick={() => send(GAP_PROMPT)} className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50">
+            对照 JD 诊断缺口并向我提问
+          </button>
+        )}
         {msgs.length > 0 && (
           <button onClick={() => { setMsgs([]); setPending(null); }} className="text-xs text-muted-foreground hover:text-foreground">
             清空对话
