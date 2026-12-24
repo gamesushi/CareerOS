@@ -45,7 +45,7 @@ type EduDraft = {
   endDate: string; endDatePrecision: DatePrecision | null; endDatePresent: boolean;
 };
 type HonDraft = {
-  include: boolean; title: string; issuer: string;
+  include: boolean; title: string; issuer: string; description: string;
   startDate: string; startDatePrecision: DatePrecision | null;
   endDate: string; endDatePrecision: DatePrecision | null; endDatePresent: boolean;
 };
@@ -90,16 +90,19 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
 
   // 抽取结果只应加载一次：review 为终态，数据不会再变。
   const loadedRef = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadExtracted = useCallback(async () => {
     if (loadedRef.current) return;
     loadedRef.current = true;
+    setLoadFailed(false);
     const res = await api<{
       fileName: string;
       rawText: string;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       extracted: any;
     }>(`/imports/${id}/extracted`, { silent: true });
-    if (!res) { loadedRef.current = false; return; }
+    // 加载失败时给出提示和重试，旧实现静默失败，页面一片空白
+    if (!res) { loadedRef.current = false; setLoadFailed(true); return; }
     const { result, duplicates } = res.extracted;
     setFileName(res.fileName);
     setRawText(res.rawText ?? "");
@@ -109,7 +112,7 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
     for (const kind of ALL_KINDS) {
       for (const d of (duplicates?.[kind] ?? [])) if (d.same === true) hits.push(d);
     }
-    const dupSkill = new Map<number, string>(duplicates.skills.map((d: { index: number; existingLabel: string }) => [d.index, d.existingLabel]));
+    const dupSkill = new Map<number, string>((duplicates?.skills ?? []).map((d: { index: number; existingLabel: string }) => [d.index, d.existingLabel]));
 
     setDupHits(hits);
     setChoices({});
@@ -160,7 +163,7 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     setHons((result.honors ?? []).map((h: any, i: number): HonDraft => ({
       include: !hits.some((hh) => hh.section === "honor" && hh.index === i),
-      title: h.title ?? "", issuer: h.issuer ?? "",
+      title: h.title ?? "", issuer: h.issuer ?? "", description: h.description ?? "",
       startDate: h.date ?? "", startDatePrecision: "day" as DatePrecision,
       endDate: h.date ?? "", endDatePrecision: "day" as DatePrecision,
       endDatePresent: !h.date,
@@ -250,7 +253,7 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
       case "honor":
         return hons.map((h) => ({
           title: h.title, issuer: h.issuer || undefined,
-          date: h.endDatePresent ? null : (h.endDate || null), description: undefined,
+          date: h.endDatePresent ? null : (h.endDate || null), description: h.description || undefined,
         }));
     }
   }
@@ -346,6 +349,7 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
                   <Loader2 className="size-4 animate-spin" />
                   <p className="text-sm font-medium">{t("review.processing")}</p>
                 </div>
+                <p className="text-center text-xs text-muted-foreground">{t("review.processingHint")}</p>
                 <div className="flex items-center justify-between px-2">
                   {PIPELINE_STEPS.map((step, i) => (
                     <div key={step.key} className="flex flex-col items-center gap-1">
@@ -382,7 +386,26 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
     );
   }
 
+  if (loadFailed) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center">
+        <Card className="max-w-md text-center">
+          <CardContent className="space-y-3 py-8">
+            <CircleAlert className="mx-auto size-8 text-destructive" />
+            <p className="font-medium">{t("review.loadFailed")}</p>
+            <div className="flex justify-center gap-2">
+              <Button onClick={() => void loadExtracted()}>{t("errorPage.retry")}</Button>
+              <Button variant="outline" onClick={() => router.push("/imports")}>{t("review.failedBack")}</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   // ===== 确认界面：SplitView =====
+  // 低置信度（默认未勾选）的条目数，提示用户这些需要看一眼
+  const lowCount = [...exps, ...projs].filter((x) => x.confidence === "low").length;
   const includedCount =
     exps.filter((e) => e.include).length + projs.filter((p) => p.include).length +
     skills.filter((s) => s.include).length + achs.filter((a) => a.include).length +
@@ -404,6 +427,17 @@ export default function ImportReviewPage({ params }: { params: Promise<{ id: str
         <p className="text-sm text-muted-foreground">
           {t("review.subtitle", { fileName })}
         </p>
+      </div>
+
+      {/* 减负：默认已勾选高/中置信度条目，大多数人不用逐条核对，直接入库即可 */}
+      <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center">
+        <p className="min-w-0 flex-1 text-sm">
+          {t("review.quickHint", { count: includedCount, low: lowCount })}
+        </p>
+        <Button size="sm" onClick={apply} disabled={applying || includedCount === 0}>
+          {applying ? <Loader2 className="size-4 animate-spin" /> : null}
+          {t("review.quickApply")}
+        </Button>
       </div>
 
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">

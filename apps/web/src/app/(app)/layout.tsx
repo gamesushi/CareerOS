@@ -7,6 +7,8 @@ import { TosGate } from "@/components/tos-gate";
 import { BannedScreen } from "@/components/banned-screen";
 import { EmailVerificationGate } from "@/components/email-verification-gate";
 import { CURRENT_TOS_VERSION } from "@/lib/tos";
+import { ForceSignOut } from "@/components/force-sign-out";
+import { emailVerificationRequired } from "@/lib/verification";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -28,8 +30,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       })
     : null;
 
-  // 软删兜底（数据层 requireUser 已挡，这里避免进空壳）
-  if (u?.deletedAt) redirect("/login");
+  // 会话有效但账号已注销 / DB 里没有这个用户：先清会话再回登录页（直接 redirect 会和登录页互相跳转）
+  if (!u || u.deletedAt) return <ForceSignOut />;
 
   // 封禁拦截：被封用户直接看封禁页，避免「进 UI 壳但 API 全 403」的不一致体验。
   if (u?.bannedAt) {
@@ -38,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // 邮箱验证硬拦截：已登录但未验证邮箱的用户被挡在应用之外，必须先验证才能使用任何功能。
   // 与封禁拦截一致以 DB 取权威值；用户点击验证邮件链接后 emailVerified 落库，下次导航即放行。
-  if (u && !u.emailVerified) {
+  if (!u.emailVerified && emailVerificationRequired()) {
     return <EmailVerificationGate email={session.user.email ?? ""} />;
   }
 

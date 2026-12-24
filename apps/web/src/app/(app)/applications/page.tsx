@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, Loader2, FileText } from "lucide-react";
 import { api } from "@/lib/client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useT } from "@/lib/i18n/provider";
+import { useT, useLocale } from "@/lib/i18n/provider";
 
 type App = {
   id: string;
@@ -31,16 +31,37 @@ export default function ApplicationsPage() {
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ title: "", company: "", url: "" });
   const [dragId, setDragId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const locale = useLocale();
+  const [tailoring, setTailoring] = useState<string | null>(null);
+
+  // 一键：按这个岗位生成定制简历（简历类型跟界面语言走），生成后跳到简历编辑页
+  async function tailor(id: string) {
+    setTailoring(id);
+    const resumeType = locale === "ja" ? "ja_shokumu" : locale.startsWith("zh") ? "zh" : "en";
+    const r = await api<{ resumeId: string }>(`/applications/${id}/tailor`, {
+      method: "POST",
+      body: JSON.stringify({ resumeType }),
+    });
+    setTailoring(null);
+    if (r) router.push(`/resumes/${r.resumeId}`);
+  }
 
   const load = useCallback(async () => {
     const r = await api<{ data: App[] }>("/applications");
-    if (r) setApps(r.data);
-  }, []);
+    if (r) {
+      setApps(r.data);
+      setLoadFailed(false);
+    } else if (!apps) setLoadFailed(true);
+  }, [apps]);
   useEffect(() => {
     let active = true;
     void (async () => {
       const r = await api<{ data: App[] }>("/applications");
-      if (active && r) setApps(r.data);
+      if (!active) return;
+      // 加载失败时显示错误和重试，旧实现一直显示骨架屏
+      if (r) setApps(r.data);
+      else setLoadFailed(true);
     })();
     return () => {
       active = false;
@@ -94,7 +115,12 @@ export default function ApplicationsPage() {
         </div>
       )}
 
-      {!apps ? (
+      {!apps && loadFailed ? (
+        <div className="flex flex-col items-center gap-2 rounded-lg border p-8 text-sm text-muted-foreground">
+          <p>{t("apps.loadFailed")}</p>
+          <Button size="sm" variant="outline" onClick={() => void load()}>{t("errorPage.retry")}</Button>
+        </div>
+      ) : !apps ? (
         <Skeleton className="h-64" />
       ) : (
         <div className="flex gap-3 overflow-x-auto pb-2">
@@ -130,8 +156,40 @@ export default function ApplicationsPage() {
                         )}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{[a.company, a.location].filter(Boolean).join(" · ") || "—"}</p>
-                      {a.resume && <p className="mt-1 truncate text-[11px] text-muted-foreground">{t("apps.resumeLabel")}{a.resume.title}</p>}
+                      {a.resume ? (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); router.push(`/resumes/${a.resume!.id}`); }}
+                          className="mt-1 flex max-w-full items-center gap-1 truncate text-[11px] text-muted-foreground hover:text-primary"
+                        >
+                          <FileText className="size-3 shrink-0" />
+                          <span className="truncate">{a.resume.title}</span>
+                        </button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="mt-1.5 h-7 w-full text-xs"
+                          disabled={tailoring !== null}
+                          onClick={(e) => { e.stopPropagation(); void tailor(a.id); }}
+                        >
+                          {tailoring === a.id ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+                          {t("apps.tailor")}
+                        </Button>
+                      )}
                       {a.nextAction && <p className="mt-1 truncate text-[11px] text-primary">{t("apps.nextLabel")}{a.nextAction}</p>}
+                      {/* 手机和键盘无法拖拽，用下拉切换阶段 */}
+                      <select
+                        aria-label={t("apps.moveTo")}
+                        value={a.stage}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => void move(a.id, e.target.value)}
+                        className="mt-1.5 w-full rounded border bg-background px-1 py-0.5 text-[11px] text-muted-foreground"
+                      >
+                        {STAGES.map((s2) => (
+                          <option key={s2} value={s2}>{t(`apps.stage.${s2}`)}</option>
+                        ))}
+                      </select>
                     </div>
                   ))}
                   {cards.length === 0 && <p className="px-1 py-4 text-center text-xs text-muted-foreground/60">{t("apps.dropHere")}</p>}

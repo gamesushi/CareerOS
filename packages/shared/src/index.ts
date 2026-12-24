@@ -8,3 +8,4 @@ export * from "./job-posting";
 export * from "./organization";
 export * from "./job-application";
 export * from "./resume";
+export * from "./net-guard";

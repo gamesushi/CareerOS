@@ -37,6 +37,15 @@ export const POST = handler(async (req) => {
     },
   });
 
-  await aiQueue.add("resume_parse", { importId: imp.id }, { jobId: `resume-parse-${imp.id}` });
+  try {
+    await aiQueue.add("resume_parse", { importId: imp.id }, { jobId: `resume-parse-${imp.id}` });
+  } catch {
+    // 队列不可用：标为失败（文件已在存储里），用户稍后可直接点“重试”，不会卡在“等待中”
+    await prisma.resumeImport.update({
+      where: { id: imp.id },
+      data: { status: "failed", error: "后台服务暂不可用，请稍后点重试" },
+    });
+    throw new ApiError(503, "queue_unavailable", "后台服务暂不可用，请稍后点重试");
+  }
   return ok({ importId: imp.id, status: imp.status }, 202);
 });

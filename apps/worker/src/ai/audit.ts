@@ -8,10 +8,30 @@ export async function startRun(params: {
   kind: AiRunKind;
   inputRef: Record<string, unknown>;
   promptVersion: string;
+  /** 不调用 LLM 的任务（如本地打分的 JD 匹配）不受额度限制 */
+  skipQuota?: boolean;
 }) {
-  // 预检 token 额度（余额 + 每日上限），不足直接抛 TokenQuotaError（402 语义）。
-  // 放在建行之前，避免产生 orphan running 记录。
-  await assertAiQuota(params.userId, params.kind);
+  // 预检 token 额度（余额 + 每日上限），不足抛 TokenQuotaError（402 语义）。
+  // 不足时也写一条 failed 记录再抛：简历/匹配页面靠最近一条 run 判断状态，
+  // 没有记录就会一直显示“生成中”，用户永远等不到结果。
+  if (!params.skipQuota) {
+    try {
+      await assertAiQuota(params.userId, params.kind);
+    } catch (e) {
+      await prisma.aiRun.create({
+        data: {
+          userId: params.userId,
+          kind: params.kind,
+          status: "failed",
+          error: "quota_exceeded: AI 额度不足或已达今日上限",
+          inputRef: params.inputRef as Prisma.InputJsonValue,
+          promptVersion: params.promptVersion,
+          finishedAt: new Date(),
+        },
+      });
+      throw e;
+    }
+  }
   return prisma.aiRun.create({
     data: {
       userId: params.userId,

@@ -258,6 +258,13 @@ export const SOURCE_INDUSTRIES: { id: SourceIndustry; label: string }[] = [
 
 export const watchSourceIds = WATCH_SOURCES.map((s) => s.id) as [string, ...string[]];
 
+/**
+ * 已下线、不再让用户选择的来源（id 仍保留在校验枚举里，老的监测任务不会因此报错）。
+ * boss：反爬严格，适配器恒返回空数组。
+ */
+export const RETIRED_WATCH_SOURCES = new Set<string>(["boss"]);
+export const SELECTABLE_WATCH_SOURCES = WATCH_SOURCES.filter((s) => !RETIRED_WATCH_SOURCES.has(s.id));
+
 // ============ 细化筛选维度（参考 BOSS 直聘职种树 / Greenhouse 部门分类） ============
 
 // 职种：按品类分组。i18n 文案键 role.<id>。

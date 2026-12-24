@@ -19,9 +19,15 @@ const PUBLIC_PATHS = [
   "/api/public", // 公开只读资源（目前是公司 Logo），供上面那个页面加载
   "/api/stripe", // Stripe Webhook 回调来自 Stripe 服务器（无用户会话），靠签名校验，必须公开；否则订阅永远开不通
   "/welcome",
+  "/pricing", // 公开价格页
   "/terms",
   "/privacy",
 ];
+
+// 按路径段匹配：/c 只放行 /c 与 /c/xxx，不会把以后新增的 /candidates、/calendar 误判为公开
+function isPublicPath(pathname: string): boolean {
+  return pathname === "/" || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
 
 function buildLoginUrl(req: NextRequest, pathname: string): URL {
   // 关键：反向代理（caddy）之后 req.nextUrl.host 是内网 upstream（localhost:3000 / web:3000），
@@ -30,7 +36,8 @@ function buildLoginUrl(req: NextRequest, pathname: string): URL {
   const origin = getPublicOrigin(req);
   const url = new URL(origin);
   url.pathname = "/login";
-  url.searchParams.set("callbackUrl", pathname);
+  // 带上查询串，登录后能回到原来的位置
+  url.searchParams.set("callbackUrl", pathname + req.nextUrl.search);
   return url;
 }
 
@@ -47,7 +54,7 @@ export async function middleware(req: NextRequest) {
   const plainCookie = req.cookies.get("authjs.session-token");
   const cookie = secureCookie ?? plainCookie;
   const cookieName = cookie?.name ?? "authjs.session-token";
-  const isPublic = pathname === "/" || PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  const isPublic = isPublicPath(pathname);
 
   // 若带有会话 cookie，先校验有效性。无效（如 AUTH_SECRET 轮换后旧会话 cookie 解密失败）
   // 则清除它，避免下游 Auth.js 抛 JWTSessionError 在控制台刷红字，并按「未登录」处理。

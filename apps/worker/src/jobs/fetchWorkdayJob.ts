@@ -8,7 +8,9 @@
 
 import { chat } from "../ai/provider";
 import { startRun, finishRun } from "../ai/audit";
+import { TokenQuotaError } from "../billing/tokens";
 import { withBrowser, waitForAny } from "../sources/lib/headless";
+import { isPublicUrl } from "../lib/safe-url";
 
 export type WorkdayDraft = {
   title: string;
@@ -32,6 +34,15 @@ const WORKDAY_SELECTORS = [
 async function renderWorkday(url: string): Promise<string> {
   return withBrowser(
     async ({ page }) => {
+      // 渲染过程中的子请求（重定向、iframe、XHR）也不许打到内网
+      await page.route("**/*", async (route) => {
+        const target = route.request().url();
+        if (target.startsWith("data:") || target.startsWith("blob:") || (await isPublicUrl(target))) {
+          await route.continue();
+        } else {
+          await route.abort("blockedbyclient");
+        }
+      });
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       // Workday 多数岗位由 React 懒加载，先等描述容器出现
       await waitForAny(page, WORKDAY_SELECTORS, 20_000).catch(() => {});
@@ -99,13 +110,18 @@ async function extractDraft(text: string, url: string): Promise<{ draft: Workday
 }
 
 export async function handleFetchWorkdayJob(url: string, userId?: string): Promise<WorkdayDraft> {
+  if (!(await isPublicUrl(url))) throw new Error("unsafe_url");
   const text = await renderWorkday(url);
   if (!text || text.trim().length < 120) {
     throw new Error("workday_render_empty");
   }
   // 无 userId（历史调用路径）不计量，保持兼容；正常 P0 流程会带 userId 并走额度扣费。
-  if (!userId) return extractDraft(text, url);
-  const run = await startRun({ userId, kind: "jd_parse", inputRef: { url }, promptVersion: "workday-v1" });
+  if (!userId) return (await extractDraft(text, url)).draft;
+  // 额度不足时带上明确前缀，web 侧据此返回 402，而不是笼统的“抓取失败”
+  const run = await startRun({ userId, kind: "jd_parse", inputRef: { url }, promptVersion: "workday-v1" }).catch((e) => {
+    if (e instanceof TokenQuotaError) throw new Error(`quota_exceeded:${e.message}`);
+    throw e;
+  });
   let out: { draft: WorkdayDraft; model: string; tokensIn: number; tokensOut: number };
   try {
     out = await extractDraft(text, url);

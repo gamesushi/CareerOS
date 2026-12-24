@@ -18,6 +18,10 @@ export const POST = handler(async () => {
     },
   });
 
+  // 解除 Google 等第三方登录关联，否则用 Google 再登录会找回这个已注销的账号
+  await prisma.account.deleteMany({ where: { userId } });
+  await prisma.session.deleteMany({ where: { userId } });
+
   // 写入一条「自助注销」审计，便于后续安全排查
   await prisma.loginLog.create({
     data: { userId, email: user.email, method: "dev", success: false, reason: "self_deleted" },

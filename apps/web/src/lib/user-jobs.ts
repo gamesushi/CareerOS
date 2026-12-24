@@ -51,11 +51,14 @@ export function urlExternalId(url: string): string {
   return "u-" + createHash("sha256").update(normalizeJobUrl(url)).digest("hex").slice(0, 40);
 }
 
-/** 全库按 URL 查重（含自动抓取的数据），返回已存在的岗位摘要或 null。 */
-export async function findDuplicateByUrl(url: string) {
+/**
+ * 在“当前用户自己的岗位”里按 URL 查重，返回已存在的岗位摘要或 null。
+ * 旧实现查全库：别人收录过的链接，你就收录不了，而且错误提示会带出别人的岗位名。
+ */
+export async function findDuplicateByUrl(url: string, userId: string) {
   const norm = normalizeJobUrl(url);
   return prisma.discoveredJob.findFirst({
-    where: { url: { in: [norm, norm + "/", url.trim()] } },
+    where: { url: { in: [norm, norm + "/", url.trim()] }, watch: { userId } },
     select: { id: true, title: true, company: true, source: true, createdAt: true },
   });
 }

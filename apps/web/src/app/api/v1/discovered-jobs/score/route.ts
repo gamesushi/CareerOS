@@ -5,6 +5,7 @@ import { aiQueue } from "@/lib/queue";
 // 用于给存量岗位补分，或用户手动重算；返回 202 语义，前端稍后刷新。
 export const POST = handler(async () => {
   const { userId } = await requireUser();
-  await aiQueue.add("score_discovered", { userId }, { removeOnComplete: true, removeOnFail: 100 });
+  // 同一用户的评分任务排队中时不重复入队
+  await aiQueue.add("score_discovered", { userId }, { jobId: `score-${userId}`, removeOnComplete: true, removeOnFail: true });
   return ok({ enqueued: true });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma, Prisma } from "@careeros/db";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 
 const STAGES = ["considering", "applied", "screening", "interview", "offer", "rejected"] as const;
 
@@ -49,6 +50,7 @@ export const PATCH = handler(async (req, ctx) => {
   const { id } = await ctx.params;
   const before = await owned(userId, id);
   const input = await parseBody(req, patchInput);
+  await assertOwned("resume", userId, input.resumeId);
 
   const stageChanged = input.stage !== undefined && input.stage !== before.stage;
 

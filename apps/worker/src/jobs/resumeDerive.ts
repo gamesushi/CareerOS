@@ -73,8 +73,12 @@ export async function handleResumeDeriveJob(
     let model = "mock";
     let tokens = { tokensIn: 0, tokensOut: 0 };
 
-    if (isMock() || !sourceJson || Object.keys(sourceJson).length === 0) {
-      result = sourceJson && Object.keys(sourceJson).length > 0 ? sourceJson : fallbackResume();
+    // 源简历为空时不能凭空编一份（旧实现会写入 "Applicant / Experienced professional."），直接失败
+    if (!sourceJson || Object.keys(sourceJson).length === 0) {
+      throw new Error("源简历还没有生成完成，无法衍生");
+    }
+    if (isMock()) {
+      result = sourceJson;
     } else {
       const out = await translateWithLlm(sourceJson, lang, targetType);
       result = out.result;
@@ -119,15 +123,4 @@ async function translateWithLlm(sourceJson: JsonResume, lang: string, targetType
     throw new Error(`LLM 产出未能通过 Schema 校验: ${parsed.error.message}`);
   }
   return { result: parsed.data, model: res.model, tokensIn: res.tokensIn, tokensOut: res.tokensOut };
-}
-
-function fallbackResume(): JsonResume {
-  return jsonResume.parse({
-    basics: { name: "Applicant", label: "Candidate", summary: "Experienced professional.", profiles: [] },
-    work: [],
-    projects: [],
-    skills: [],
-    education: [],
-    awards: [],
-  });
 }

@@ -16,7 +16,7 @@ import {
 import { getObjectBuffer } from "../lib/s3";
 import { extractDocumentText } from "../lib/extractText";
 import { runResumeParse, PROMPT_VERSION } from "../ai/tasks/resumeParse";
-import { judgeDuplicate } from "../ai/tasks/judgeDuplicate";
+import { judgeDuplicate, type JudgeUsage } from "../ai/tasks/judgeDuplicate";
 import { startRun, finishRun } from "../ai/audit";
 
 // 导入管线：pending → parsing(docreader) → extracting(LLM) → review / failed
@@ -64,8 +64,26 @@ export async function handleResumeParseJob(importId: string): Promise<void> {
       throw e;
     }
 
-    // 3. 与库内实体查重，进入人工确认
-    const duplicates = await findDuplicates(imp.userId, result);
+    // 3. 与库内实体查重，进入人工确认。
+    // 查重调用的 AI 也要记账：旧实现不扣额度、不进成本看板，最多 75 次调用全由平台承担。
+    // 额度已在解析前预检过，这里不再预检（skipQuota），只按实际用量扣费；记账失败不影响导入。
+    const usage: JudgeUsage = { model: "", tokensIn: 0, tokensOut: 0 };
+    const tDup = Date.now();
+    const duplicates = await findDuplicates(imp.userId, result, usage);
+    if (usage.tokensIn + usage.tokensOut > 0) {
+      try {
+        const dupRun = await startRun({
+          userId: imp.userId,
+          kind: "resume_parse",
+          inputRef: { importId, step: "dedupe" },
+          promptVersion: "dedupe-v1",
+          skipQuota: true,
+        });
+        await finishRun(dupRun.id, { ok: true, ...usage, latencyMs: Date.now() - tDup });
+      } catch (e) {
+        console.warn("[resumeParse] 查重记账失败", e instanceof Error ? e.message : e);
+      }
+    }
     const payload: ExtractedPayload = { result, duplicates, promptVersion: PROMPT_VERSION, model };
     await prisma.resumeImport.update({
       where: { id: importId },
@@ -129,7 +147,11 @@ function postProcess(result: ExtractionResult): ExtractionResult {
   };
 }
 
-async function findDuplicates(userId: string, result: ExtractionResult) {
+// 一次导入里查重最多调用 AI 的次数（所有分栏合计）。旧实现每类 15 对、5 类最多 75 次。
+const MAX_AI_JUDGES = 20;
+
+async function findDuplicates(userId: string, result: ExtractionResult, usage?: JudgeUsage) {
+  let aiJudges = 0;
   // 各分栏查重命中，按 section 归类
   const duplicates: Record<SectionKind, DupHit[]> = {
     work: [], project: [], achievement: [], education: [], honor: [],
@@ -202,8 +224,14 @@ async function findDuplicates(userId: string, result: ExtractionResult) {
         same = true;
         confidence = "high";
         reason = "公司名完全一致且时间重叠";
+      } else if (aiJudges >= MAX_AI_JUDGES) {
+        // 超出本次导入的 AI 查重预算：保守视为不同（用户在复核页仍能手动合并）
+        same = false;
+        confidence = "low";
+        reason = "查重次数已达上限，未做 AI 判定";
       } else {
-        const j = await judgeDuplicate(a, b, kind);
+        aiJudges++;
+        const j = await judgeDuplicate(a, b, kind, usage);
         same = j.same;
         confidence = j.confidence;
         reason = j.reason;

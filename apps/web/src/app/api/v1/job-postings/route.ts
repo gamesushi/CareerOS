@@ -32,7 +32,8 @@ export const POST = handler(async (req) => {
     });
     if (!org) throw new ApiError(404, "org_not_found", "组织不存在");
     // 组织档位在招岗上限（免费 5 / Pro 100），与每日个人上限叠加以防刷。
-    await assertOrgActivePostingQuota(input.orgId);
+    // 只有直接发布才占在招名额；存草稿不占（旧实现满额时连草稿都存不了）
+    if (input.status === "open") await assertOrgActivePostingQuota(input.orgId);
   }
 
   const created = await prisma.jobPosting.create({

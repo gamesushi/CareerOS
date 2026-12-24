@@ -56,6 +56,7 @@ export function DeriveResumeDialog({
   useEffect(() => {
     if (open) {
       const defaultLang = availableLangs[0]?.value ?? "en";
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开对话框时重置表单
       setTargetType(defaultLang);
       setMode("translate");
       const langObj = ALL_LANGS.find((l) => l.value === defaultLang);

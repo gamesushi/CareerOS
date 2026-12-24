@@ -22,6 +22,7 @@ export function MyPostings() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 异步拉数，setState 发生在 await 之后
     void load();
   }, [load]);
 

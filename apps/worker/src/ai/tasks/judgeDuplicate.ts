@@ -42,18 +42,38 @@ function compact(e: MergeItem): string {
   return lines.join("\n");
 }
 
-export async function judgeDuplicate(a: MergeItem, b: MergeItem, kind: SectionKind): Promise<JudgeResult> {
+/** 本次判定实际消耗的 token（含重试），用于计费与成本看板 */
+export type JudgeUsage = { model: string; tokensIn: number; tokensOut: number };
+
+export async function judgeDuplicate(
+  a: MergeItem,
+  b: MergeItem,
+  kind: SectionKind,
+  usage?: JudgeUsage,
+): Promise<JudgeResult> {
   const system = `${BASE_SYSTEM}\n\n${KIND_GUIDANCE[kind]}`;
   const user = `分栏类型：${kind}\n\nA：\n${compact(a)}\n\nB：\n${compact(b)}`;
 
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await chat({
-      system,
-      user: attempt === 0 ? user : `${user}\n\n上一次输出未通过校验：${lastError}\n请重新输出合法 JSON。`,
-      json: true,
-      temperature: 0,
-    });
+    let res: Awaited<ReturnType<typeof chat>>;
+    try {
+      res = await chat({
+        system,
+        user: attempt === 0 ? user : `${user}\n\n上一次输出未通过校验：${lastError}\n请重新输出合法 JSON。`,
+        json: true,
+        temperature: 0,
+      });
+    } catch (e) {
+      // 查重只是辅助：AI 调用失败（429 / 超时 / 网络）时保守视为不同，不能让整个导入失败
+      console.warn("[judgeDuplicate] AI 调用失败，按不同处理", e instanceof Error ? e.message : e);
+      return { same: false, confidence: "low", reason: "查重服务暂不可用，保守视为不同" };
+    }
+    if (usage) {
+      usage.model = res.model;
+      usage.tokensIn += res.tokensIn;
+      usage.tokensOut += res.tokensOut;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(res.content);

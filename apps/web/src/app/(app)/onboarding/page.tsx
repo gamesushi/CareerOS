@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   WATCH_SOURCES,
+  SELECTABLE_WATCH_SOURCES,
   JOB_ROLES,
   REGIONS,
 } from "@careeros/shared";
@@ -220,7 +221,7 @@ export default function OnboardingPage() {
       uk: [],
       other: [],
     };
-    for (const s of WATCH_SOURCES) {
+    for (const s of SELECTABLE_WATCH_SOURCES) {
       if (s.region in map) map[s.region as SourceRegion].push(s);
     }
     return map;

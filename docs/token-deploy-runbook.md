@@ -40,15 +40,17 @@ pnpm -F web dev & pnpm -F worker dev
 - 本地 provider 无 key → 走 mock，扣费恒 0，验证流程不烧额度。
 - 清掉 `HTTP_PROXY`（否则 SSR/RSC 被代理拦截）。
 
-## 三、远程（ucareeros.com / OCI VM beihang@100.88.161.94）
-VM 网络可达但需密码登录（SSH 口令 **8914**）。以下步骤需在能登录 VM 的环境执行（或提供密码用 sshpass 跑）：
+## 三、远程（ucareeros.com / OCI VM）
+登录方式与主机地址不写进仓库，向维护者索取。建议用 SSH key 登录并关闭密码登录。
+以下命令在 VM 上的仓库目录执行（参考 `deploy/ORACLE-DEPLOY-GUIDE.md` 第 7 节）：
 ```bash
-cd <repo> && git pull           # 拉取本次改动（合并后分支）
-pnpm -F db generate
-pnpm -F db migrate:deploy       # 建表 + 补 ai_runs.cost_usd（幂等，低危）
-pnpm -F db seed                 # 写价格 + 按角色回填现有账号（也 upsert 一个本地 dev 用户，无害）
+cd /opt/careeros && git pull
+C="docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production"
+$C build web worker
+$C run --rm web pnpm --filter @careeros/db migrate:deploy   # 建表 + 补 ai_runs.cost_usd（幂等）
+$C run --rm web pnpm --filter @careeros/db seed             # 可选：写价格 + 按角色回填额度
 # 也可不跑 seed：用户首次访问 /settings 或首次 AI 调用会自动惰性获额度
-docker compose -f docker-compose.prod.yml up -d --build web worker
+$C up -d web worker
 ```
 验证：
 1. 登录 → `/settings` 见「AI 用量额度」卡片。

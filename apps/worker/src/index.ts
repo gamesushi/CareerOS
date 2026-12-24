@@ -12,6 +12,7 @@ import { handleCostAlertJob } from "./jobs/costAlertCheck";
 import { handleScoreDiscoveredJob } from "./jobs/scoreDiscovered";
 import { handleNotifyJob } from "./jobs/notify";
 import { handleFetchWorkdayJob } from "./jobs/fetchWorkdayJob";
+import { handleWeeklyDigestJob } from "./jobs/weeklyDigest";
 import { type NotifyKind } from "@careeros/db";
 
 // AI 任务 worker：队列拓扑见 docs/design/04-ai-workflows.md §5
@@ -67,6 +68,7 @@ const watchWorker = new Worker(
   WATCH_QUEUE,
   async (job) => {
     if (job.name === "cost_alert_check") return handleCostAlertJob();
+    if (job.name === "weekly_digest") return handleWeeklyDigestJob();
     return handleWatchPollJob(job.data?.watchId as string | undefined);
   },
   { connection, concurrency: 1 },
@@ -91,6 +93,11 @@ void watchQueue
 void watchQueue
   .upsertJobScheduler("cost-alert-scheduler", { every: 60 * 60_000 }, { name: "cost_alert_check", data: {} })
   .then(() => console.log("[alert] cost-alert scheduler armed (hourly)"));
+
+// 每周岗位提醒：每周一 01:00 UTC（北京 9 点、东京 10 点）
+void watchQueue
+  .upsertJobScheduler("weekly-digest-scheduler", { pattern: "0 1 * * 1" }, { name: "weekly_digest", data: {} })
+  .then(() => console.log("[digest] weekly-digest scheduler armed (Mon 01:00 UTC)"));
 
 // 通知队列：投递相关的邮件。并发 1 足够（量小），失败由 BullMQ 按 web 侧设的 attempts 重试。
 const notifyWorker = new Worker(

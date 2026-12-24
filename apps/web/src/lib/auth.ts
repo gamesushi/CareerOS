@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import type { Session } from "next-auth";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
+import { CredentialsSignin } from "next-auth";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@careeros/db";
 import { CURRENT_TOS_VERSION } from "@/lib/tos";
@@ -34,15 +35,28 @@ if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
   );
 }
 
-// 本地密码登录速率上限：同一邮箱 10 分钟内失败 5 次即临时封锁。
+// 登录失败限速：
+//  - 同一邮箱 + 同一 IP 10 分钟内失败 5 次 → 暂停（挡住单点暴力破解）
+//  - 同一邮箱全部 IP 合计失败 30 次 → 暂停（挡住分布式破解）
+// 旧实现只按邮箱数 5 次，任何人对着别人邮箱输错 5 次就能把对方锁住；
+// 而且被拒绝的尝试本身也计入，锁定会无限顺延。现在 rate_limited 记录不计数。
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_FAILS = 5;
+const RATE_LIMIT_MAX_FAILS_PER_EMAIL = 30;
 
-async function recentFailCount(email: string): Promise<number> {
+/** 登录被限速时抛出，前端可据 code 显示“尝试过多，请稍后再试”。 */
+class RateLimitedSignin extends CredentialsSignin {
+  code = "rate_limited";
+}
+
+async function isRateLimited(email: string, ip: string | null): Promise<boolean> {
   const since = new Date(Date.now() - RATE_LIMIT_WINDOW_MS);
-  return prisma.loginLog.count({
-    where: { email, success: false, createdAt: { gt: since } },
-  });
+  const base = { email, success: false, createdAt: { gt: since }, NOT: { reason: "rate_limited" } };
+  const [byPair, byEmail] = await Promise.all([
+    prisma.loginLog.count({ where: { ...base, ip } }),
+    prisma.loginLog.count({ where: base }),
+  ]);
+  return byPair >= RATE_LIMIT_MAX_FAILS || byEmail >= RATE_LIMIT_MAX_FAILS_PER_EMAIL;
 }
 
 function logFail(
@@ -74,9 +88,9 @@ providers.push(
       const ua = extractUserAgent(request);
 
       // 速率限制：同邮箱近 10 分钟失败次数超阈值则拒绝（防暴）。
-      if ((await recentFailCount(email)) >= RATE_LIMIT_MAX_FAILS) {
-        await logFail("password", email || null, ip, ua, "rate_limited");
-        return null;
+      if (email && (await isRateLimited(email, ip))) {
+        await logFail("password", email, ip, ua, "rate_limited");
+        throw new RateLimitedSignin();
       }
       if (!email || !email.includes("@")) {
         await logFail("password", email || null, ip, ua, "invalid_email");
@@ -143,9 +157,9 @@ providers.push(
       const ip = extractClientIp(request);
       const ua = extractUserAgent(request);
 
-      if ((await recentFailCount(email)) >= RATE_LIMIT_MAX_FAILS) {
-        await logFail("otp", email || null, ip, ua, "rate_limited");
-        return null;
+      if (email && (await isRateLimited(email, ip))) {
+        await logFail("otp", email, ip, ua, "rate_limited");
+        throw new RateLimitedSignin();
       }
       if (!email || !email.includes("@")) {
         await logFail("otp", email || null, ip, ua, "invalid_email");
@@ -229,9 +243,9 @@ if (devCredentialsEnabled) {
         const ip = extractClientIp(request);
         const ua = extractUserAgent(request);
 
-        if ((await recentFailCount(email)) >= RATE_LIMIT_MAX_FAILS) {
-          await logFail("dev", email || null, ip, ua, "rate_limited");
-          return null;
+        if (email && (await isRateLimited(email, ip))) {
+          await logFail("dev", email, ip, ua, "rate_limited");
+          throw new RateLimitedSignin();
         }
         if (!email || !email.includes("@")) {
           await logFail("dev", email || null, ip, ua, "invalid_email");
@@ -308,9 +322,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const { user, account } = params;
       const request = (params as { request?: Request }).request;
       if (account?.provider === "google") {
+        const existing = user.id
+          ? await prisma.user.findUnique({
+              where: { id: user.id },
+              select: { deletedAt: true, emailVerified: true, passwordHash: true },
+            })
+          : null;
+        // 已注销账号不允许再登录（否则会在 /login 与 /dashboard 之间无限跳转）
+        if (existing?.deletedAt) return false;
         // Google 已验证邮箱归属：直接置 emailVerified（幂等）。
+        // 若这个账号此前从未验证过邮箱却设了密码，说明密码可能是别人抢注时设的：
+        // 关联 Google 时清掉密码，防止抢注者继续用密码登录受害者账号。用户可走“忘记密码”重新设置。
+        const clearSquatterPassword = !!existing && !existing.emailVerified && !!existing.passwordHash;
         await prisma.user
-          .update({ where: { id: user.id }, data: { emailVerified: new Date() } })
+          .update({
+            where: { id: user.id },
+            data: { emailVerified: new Date(), ...(clearSquatterPassword ? { passwordHash: null } : {}) },
+          })
           .catch(() => {});
         await prisma.loginLog.create({
           data: {

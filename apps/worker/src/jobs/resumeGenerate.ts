@@ -167,10 +167,16 @@ async function buildFactPack(userId: string, jdId: string | null) {
     profile?.headline ? `职业定位：${profile.headline}\n综述：${profile.summary ?? ""}` : "",
     langText ? `语言：${langText}` : "",
     snsText ? `社交链接：${snsText}` : "",
+    // 目标 JD 和教育放在前面：事实包超过 20k 字符会被截尾，旧顺序里它们正好在末尾被截掉
+    jdContext,
     "## 工作经历",
     ...experiences.map(
       (e) =>
-        `- ${e.company}｜${e.title}${e.employmentType === "internship" ? "（实习）" : ""}｜${fmtM(e.startDate)}~${e.endDate ? fmtM(e.endDate) : "至今"}｜${e.location ?? ""}\n  ${e.description ?? ""}\n  亮点：${e.highlights.join("；")}`,
+        `- ${e.company}｜${e.title}${(e.employmentType === "intern" || e.employmentType === "internship") ? "（实习）" : ""}｜${fmtM(e.startDate)}~${e.endDate ? fmtM(e.endDate) : "至今"}｜${e.location ?? ""}\n  ${e.description ?? ""}\n  亮点：${e.highlights.join("；")}`,
+    ),
+    "## 教育",
+    ...educations.map(
+      (e) => `- ${e.school}｜${e.faculty ?? ""}｜${e.degree ?? ""}｜${e.major ?? ""}｜${fmtM(e.startDate)}~${fmtM(e.endDate)}`,
     ),
     "## 项目",
     ...projects.map(
@@ -184,11 +190,6 @@ async function buildFactPack(userId: string, jdId: string | null) {
     honors.length > 0
       ? ["## 荣誉奖项", ...honors.map((h) => `- ${h.title}｜${h.issuer ?? ""}｜${h.date ? fmtM(h.date) : ""}`)].join("\n")
       : "",
-    "## 教育",
-    ...educations.map(
-      (e) => `- ${e.school}｜${e.faculty ?? ""}｜${e.degree ?? ""}｜${e.major ?? ""}｜${fmtM(e.startDate)}~${fmtM(e.endDate)}`,
-    ),
-    jdContext,
   ].filter(Boolean);
 
   return {
@@ -276,7 +277,7 @@ function programmaticResume(fp: FactPack, resumeType: string): JsonResume {
     },
     work: relevanceSort(fp.experiences).map((e) => ({
       name: e.company,
-      position: e.title + (e.employmentType === "internship" ? "（实习）" : ""),
+      position: e.title + ((e.employmentType === "intern" || e.employmentType === "internship") ? "（实习）" : ""),
       startDate: fmtM(e.startDate),
       endDate: e.endDate ? fmtM(e.endDate) : undefined,
       location: e.location ?? undefined,

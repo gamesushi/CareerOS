@@ -1,6 +1,6 @@
-import { handler, ok, parseBody, requireUser } from "@/lib/api";
+import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
 import { chat } from "@/lib/ai";
-import { startAiRun, finishAiRun } from "@/lib/ai-log";
+import { startAiRun, finishAiRun, aiRateLimited } from "@/lib/ai-log";
 import { z } from "zod";
 
 const translateInput = z.object({
@@ -34,34 +34,35 @@ export const POST = handler(async (req) => {
   }
 }`;
 
+  if (await aiRateLimited(userId, "translate", 8, 60)) {
+    throw new ApiError(429, "rate_limited", "翻译请求过于频繁，请稍后再试");
+  }
   const runId = await startAiRun(userId, "translate");
-  const res = await chat({
-    system,
-    user: JSON.stringify(input),
-    json: true,
-    temperature: 0.2,
-  });
+  let res: Awaited<ReturnType<typeof chat>>;
+  try {
+    res = await chat({
+      system,
+      user: JSON.stringify(input),
+      json: true,
+      temperature: 0.2,
+    });
+  } catch (e) {
+    // 旧实现这里没有收尾，aiRun 永远停在 running
+    await finishAiRun(runId, { status: "failed", error: e instanceof Error ? e.message : "translate failed" });
+    throw new ApiError(502, "ai_failed", "翻译服务暂时不可用，请稍后再试");
+  }
   await finishAiRun(runId, { status: "succeeded", model: res.model, tokensIn: res.tokensIn, tokensOut: res.tokensOut });
 
+  // 模型返回的不是合法结构时如实报错。旧实现会把原文复制到 en/ja 当作“译文”返回，用户以为翻译成功了
+  let data: unknown;
   try {
-    const data = JSON.parse(res.content);
-    return ok(data);
+    data = JSON.parse(res.content);
   } catch {
-    return ok({
-      en: {
-        name: input.name ?? "",
-        headline: input.headline ?? "",
-        summary: input.summary ?? "",
-        preferredCity: input.preferredCity ?? "",
-        address: input.address ?? "",
-      },
-      ja: {
-        name: input.name ?? "",
-        headline: input.headline ?? "",
-        summary: input.summary ?? "",
-        preferredCity: input.preferredCity ?? "",
-        address: input.address ?? "",
-      },
-    });
+    data = null;
   }
+  const d = data as { en?: unknown; ja?: unknown } | null;
+  if (!d || typeof d.en !== "object" || typeof d.ja !== "object") {
+    throw new ApiError(502, "ai_bad_output", "翻译结果格式不正确，请重试");
+  }
+  return ok(d);
 });

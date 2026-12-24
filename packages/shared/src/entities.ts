@@ -3,7 +3,14 @@ import { z } from "zod";
 // API 契约与 docs/design/02-api-design.md 的 OpenAPI Schema 一一对应。
 // 日期一律 "YYYY-MM-DD" 字符串，由 API 层转 Date。
 
-export const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "格式须为 YYYY-MM-DD");
+export const dateStr = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "格式须为 YYYY-MM-DD")
+  // 2020-13-45 这类格式对但不存在的日期，会在写库时变成 Invalid Date 导致 500，这里提前拦下
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "日期不存在");
 export const langEnum = z.enum(["zh", "en", "ja"]);
 
 export const experienceInput = z
@@ -144,6 +151,7 @@ export const meUpdateInput = z.object({
   jobStatus: z.enum(["open", "passive", "closed"]).optional(),
   privacy: privacySettings.partial().optional(),
   onboardingDone: z.boolean().optional(),
+  weeklyDigest: z.boolean().optional(),
 });
 
 export type ExperienceInput = z.infer<typeof experienceInput>;

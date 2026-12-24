@@ -10,6 +10,10 @@
  * 不会回退到 localhost / web:3000 这类内网地址。
  */
 export function getPublicOrigin(req: Request): string {
+  // 生产环境若显式配了 APP_URL，优先用它：转发头可被伪造（主机头投毒会让重置邮件里的链接指向攻击者域名）
+  if (process.env.NODE_ENV === "production" && process.env.APP_URL) {
+    return process.env.APP_URL.replace(/\/+$/, "");
+  }
   const fwdHost = req.headers.get("x-forwarded-host");
   if (fwdHost) {
     // 生产环境公网站永远走 HTTPS（TLS 在边缘 / Cloudflare 隧道处终结）。

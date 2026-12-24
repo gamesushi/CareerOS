@@ -1,4 +1,6 @@
-import { StyleSheet } from "@react-pdf/renderer";
+import { StyleSheet, type Styles } from "@react-pdf/renderer";
+
+type PdfStyle = Styles[string];
 
 // 版式主题：把“字体族 / 字号 / 纸张 / 页边距”统一应用到所有 react-pdf 模板。
 // 模板从 resume["x-theme"] 读取（落库持久化），也可由导出路由用 query 参数临时覆盖。
@@ -46,7 +48,7 @@ const num = (v: unknown): number | undefined => (typeof v === "number" ? v : und
 
 // 把主题应用到一组样式：所有 fontSize 乘以 fontScale，page 的字体族/页边距按主题覆盖。
 // 同时兼容驼峰(fontSize)与连字符(font-size)键名。
-export function themedStyles<T extends Record<string, Record<string, unknown>>>(raw: T, th: ResolvedTheme): Record<keyof T, any> {
+export function themedStyles<T extends Record<string, Record<string, unknown>>>(raw: T, th: ResolvedTheme): Record<keyof T, PdfStyle> {
   const out: Record<string, Record<string, unknown>> = {};
   for (const [key, style] of Object.entries(raw)) {
     const ns: Record<string, unknown> = { ...style };
@@ -62,5 +64,5 @@ export function themedStyles<T extends Record<string, Record<string, unknown>>>(
     }
     out[key] = ns;
   }
-  return StyleSheet.create(out as never) as unknown as Record<keyof T, any>;
+  return StyleSheet.create(out as never) as unknown as Record<keyof T, PdfStyle>;
 }

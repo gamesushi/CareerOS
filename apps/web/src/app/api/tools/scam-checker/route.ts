@@ -71,7 +71,8 @@ function sampleScamResult(): ScamResult {
 
 export const POST = handler(async (req) => {
   // 免登录端点：按 IP 限流，防刷爆 AI 成本（10 次/分钟）
-  if (ipRateLimited(`scam:${clientIp(req)}`, 10, 60_000)) {
+  // 另加全站每日上限，防止伪造 IP 绕过单 IP 限流烧光 AI 费用
+  if (ipRateLimited(`scam:${clientIp(req)}`, 10, 60_000) || ipRateLimited("scam:global", 2000, 86_400_000)) {
     throw new ApiError(429, "rate_limited", "请求过于频繁，请稍后再试");
   }
   const { text } = await parseBody(req, bodySchema);
@@ -87,11 +88,16 @@ export const POST = handler(async (req) => {
   try {
     parsed = JSON.parse(res.content) as Partial<ScamResult>;
   } catch {
-    throw new Error("AI 返回内容不是合法 JSON");
+    throw new ApiError(502, "ai_bad_output", "分析失败，请重试");
   }
 
+  // AI 回包缺字段或取值不对时，不能默认判“安全”：用户可能因此放心去交押金
+  const LEVELS = ["high", "medium", "low", "safe"] as const;
+  if (!parsed.riskLevel || !LEVELS.includes(parsed.riskLevel as (typeof LEVELS)[number])) {
+    throw new ApiError(502, "ai_bad_output", "分析失败，请重试");
+  }
   const result: ScamResult = {
-    riskLevel: parsed.riskLevel ?? "safe",
+    riskLevel: parsed.riskLevel,
     summary: parsed.summary ?? "",
     flags: Array.isArray(parsed.flags) ? parsed.flags : [],
   };

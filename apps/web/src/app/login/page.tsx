@@ -1,10 +1,15 @@
 import { redirect } from "next/navigation";
+import { prisma } from "@careeros/db";
 import { getSession } from "@/lib/auth";
 import LoginFormWrapper from "./login-form";
 
 export default async function LoginPage() {
   const session = await getSession();
-  if (session?.user) redirect("/dashboard");
+  // 只有账号确实可用才跳走；已注销 / 不存在的账号留在登录页，避免和 (app)/layout 来回跳
+  if (session?.user?.id) {
+    const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { deletedAt: true } });
+    if (u && !u.deletedAt) redirect("/dashboard");
+  }
 
   // 本地密码登录（credentials）始终启用，是除 Google 之外的基线登录方式。
   const passwordEnabled = true;

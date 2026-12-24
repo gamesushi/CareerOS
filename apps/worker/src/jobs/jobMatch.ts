@@ -33,7 +33,8 @@ export async function handleJobMatchJob(matchId: string): Promise<void> {
   }
   const p = parsed.data;
 
-  const run = await startRun({ userId, kind: "job_match", inputRef: { jdId: jd.id, matchId }, promptVersion: "match-v1" });
+  // 匹配是本地向量计算，不消耗 token，不做额度预检（否则额度用完的用户连匹配都做不了）
+  const run = await startRun({ userId, kind: "job_match", inputRef: { jdId: jd.id, matchId }, promptVersion: "match-v1", skipQuota: true });
   // 先落 runId：前端通过 run.status 区分 计算中/成功/失败
   await prisma.jobMatch.update({ where: { id: matchId }, data: { runId: run.id } });
   const t0 = Date.now();

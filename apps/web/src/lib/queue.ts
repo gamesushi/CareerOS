@@ -44,7 +44,16 @@ export async function awaitJobResult(jobId: string, timeoutMs = 75_000): Promise
     const timeoutP = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error("job_timeout")), timeoutMs),
     );
-    return await Promise.race([resultP, timeoutP]);
+    try {
+      return await Promise.race([resultP, timeoutP]);
+    } catch (e) {
+      // 调用方已放弃等待：任务若还在排队就移除，避免之后在后台跑完再扣用户的额度
+      if (e instanceof Error && e.message === "job_timeout") {
+        const state = await job.getState().catch(() => "unknown");
+        if (state === "waiting" || state === "delayed" || state === "prioritized") await job.remove().catch(() => {});
+      }
+      throw e;
+    }
   } finally {
     await qe.close().catch(() => {});
   }

@@ -3,6 +3,9 @@ import { prisma, Prisma } from "@careeros/db";
 import { jsonResume } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
 
+const STALL_MS = 15 * 60 * 1000;
+const NO_RUN_STALL_MS = 10 * 60 * 1000;
+
 async function findOwned(userId: string, id: string) {
   const row = await prisma.resume.findFirst({ where: { id, userId, deletedAt: null } });
   if (!row) throw new ApiError(404, "not_found", "简历不存在");
@@ -37,13 +40,25 @@ export const GET = handler(async (_req, { params }) => {
   });
   let state: "ready" | "generating" | "failed" = "ready";
   let error: string | null = null;
+  const empty = !resume.resumeJson || Object.keys(resume.resumeJson as object).length === 0;
+  const ageMs = (d: Date) => Date.now() - d.getTime();
   if (run && (run.status === "running" || run.status === "queued")) {
     state = "generating";
+    // 跑了 15 分钟还没结束：多半是 worker 重启丢了任务，按失败处理，让用户能重新生成
+    if (ageMs(run.createdAt) > STALL_MS) {
+      state = "failed";
+      error = "timeout";
+    }
   } else if (run?.status === "failed") {
     state = "failed";
     error = run.error;
-  } else if (!resume.resumeJson || Object.keys(resume.resumeJson as object).length === 0) {
+  } else if (empty) {
     state = "generating";
+    // 没有任何 run 记录、简历又是空的，且已过 10 分钟：任务根本没跑（worker 未启动 / 入队丢失）
+    if (ageMs(resume.generatedAt) > NO_RUN_STALL_MS) {
+      state = "failed";
+      error = "not_started";
+    }
   }
   return ok({ ...resume, state, error, familyResumes });
 });

@@ -51,7 +51,15 @@ export const jobPostingCreateInput = z.object({
   salary: z.string().trim().max(64).optional(),
   // 最低字数是最基础的反垃圾门槛：一句话的「招人，私聊」挡在门外
   description: z.string().trim().min(30, "岗位描述至少 30 个字符").max(20_000),
-  url: z.string().trim().url("请填写合法的申请链接").max(2000).optional().or(z.literal("")),
+  url: z
+    .string()
+    .trim()
+    .url("请填写合法的申请链接")
+    .max(2000)
+    // zod 的 url() 也接受 javascript: 等协议，这里限定 http(s)
+    .refine((v) => /^https?:\/\//i.test(v), "申请链接须以 http:// 或 https:// 开头")
+    .optional()
+    .or(z.literal("")),
   // 内推码：仅「我要内推」场景填写，供候选人投递时引用。可选。
   referralCode: z.string().trim().max(64, "内推码过长").optional().or(z.literal("")),
   // 一级品类（game/finance/tech/ai）+ 可选二级细分。存储时一级与二级并存，

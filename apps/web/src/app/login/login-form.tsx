@@ -50,6 +50,9 @@ function LoginForm({
   const params = useSearchParams();
   const callbackUrl = params.get("callbackUrl") ?? "/dashboard";
   const errorParam = params.get("error");
+  const errorCodeParam = params.get("code");
+  // 登录失败时留在本页显示错误（不整页跳转，输入框和已发送的验证码都保留）
+  const [loginError, setLoginError] = useState<{ error: string; code?: string | null } | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -63,6 +66,7 @@ function LoginForm({
   const [otpSending, setOtpSending] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpMsg, setOtpMsg] = useState("");
+  const [otpMsgOk, setOtpMsgOk] = useState(false);
   const [otpDevCode, setOtpDevCode] = useState("");
 
   // dev 邮箱直登
@@ -90,13 +94,18 @@ function LoginForm({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setOtpMsg(data?.message || t("login.error"));
+        // 接口错误体是 { error: { message } }
+        setOtpMsgOk(false);
+        setOtpMsg(data?.error?.message || data?.message || t("login.error"));
       } else {
         setOtpSent(true);
         setOtpCooldown(60);
+        setOtpMsgOk(true);
+        setOtpMsg(t("login.codeSent"));
         if (data?.devCode) setOtpDevCode(data.devCode);
       }
     } catch {
+      setOtpMsgOk(false);
       setOtpMsg(t("login.error"));
     } finally {
       setOtpSending(false);
@@ -107,13 +116,29 @@ function LoginForm({
     e.preventDefault();
     if (!tosChecked || !otpSent) return;
     setLoading(true);
-    await signIn("email-otp", { email, code: otpCode, tosAccepted: "true", callbackUrl });
+    await signInInPlace("email-otp", { email, code: otpCode, tosAccepted: "true" });
     setLoading(false);
   }
 
+  // redirect:false 调用 signIn，失败时在本页显示，成功再跳转
+  async function signInInPlace(provider: string, data: Record<string, string>) {
+    setLoginError(null);
+    const res = await signIn(provider, { ...data, callbackUrl, redirect: false }).catch(() => null);
+    if (res && !res.error) {
+      // 只跳站内路径：res.url 由服务端按 AUTH_URL 拼出，配置不一致时会指向别的主机（例如 localhost:3000）
+      window.location.href = callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/dashboard";
+      return;
+    }
+    setLoginError({ error: res?.error ?? "Default", code: res?.code });
+  }
+
   function showError() {
-    if (!errorParam) return;
-    if (errorParam === "CredentialsSignin") return t("login.wrongCredentials");
+    const err = loginError?.error ?? errorParam;
+    const code = loginError ? loginError.code : errorCodeParam;
+    if (!err) return;
+    if (code === "rate_limited") return t("login.rateLimited");
+    if (err === "CredentialsSignin") return mode === "otp" ? t("login.wrongCode") : t("login.wrongCredentials");
+    if (err === "AccessDenied") return t("login.accessDenied");
     return t("login.error");
   }
   const authError = showError();
@@ -122,8 +147,7 @@ function LoginForm({
     e.preventDefault();
     if (!tosChecked) return;
     setLoading(true);
-    // 失败会重定向到 /login?error=CredentialsSignin，由页面顶部展示；成功则跳 callbackUrl。
-    await signIn("credentials", { email, password, tosAccepted: "true", callbackUrl });
+    await signInInPlace("credentials", { email, password, tosAccepted: "true" });
     setLoading(false);
   }
 
@@ -131,7 +155,7 @@ function LoginForm({
     e.preventDefault();
     if (!devTos) return;
     setDevLoading(true);
-    await signIn("dev", { email: devEmail, tosAccepted: "true", callbackUrl });
+    await signInInPlace("dev", { email: devEmail, tosAccepted: "true" });
     setDevLoading(false);
   }
 
@@ -291,7 +315,7 @@ function LoginForm({
                       {otpCooldown > 0 ? `${otpCooldown}s` : otpSending ? t("login.sending") : t("login.sendCode")}
                     </Button>
                   </div>
-                  {otpMsg && <p className="text-xs text-destructive">{otpMsg}</p>}
+                  {otpMsg && <p className={otpMsgOk ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>{otpMsg}</p>}
                   {otpDevCode && (
                     <p className="text-xs text-muted-foreground">
                       {t("login.devCodePrefix")}<span className="font-mono font-semibold text-foreground">{otpDevCode}</span>
