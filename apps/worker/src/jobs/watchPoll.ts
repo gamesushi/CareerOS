@@ -1,4 +1,5 @@
 import { prisma, Prisma } from "@careeros/db";
+import { recordSourceResult } from "../lib/sourceHealth";
 import { SOURCES } from "../sources";
 import { politeDelay, type SourceJob } from "../sources/types";
 import { deriveCategories } from "../sources/lib/category";
@@ -284,6 +285,17 @@ export async function handleWatchPollJob(
         if (didFetch) await politeDelay();
         // searchMany 来源已对全部 watch 关键词结果处理一次，无需逐关键词重复
         if (skipKwFilter) break;
+      }
+    }
+
+    // 记录各来源本次抓取的健康状态（成功 / 失败）。空结果不算失败：关键词没匹配到很正常。
+    for (const sid of watch.sources) {
+      if (!SOURCES[sid]) continue;
+      if (failedSources.has(sid)) {
+        const err = errors.find((e) => e.startsWith(`${sid}/`)) ?? "抓取失败";
+        await recordSourceResult(sid, "run", { ok: false, error: err });
+      } else if (rawCountBySource.has(sid)) {
+        await recordSourceResult(sid, "run", { ok: true, count: rawCountBySource.get(sid) ?? 0 });
       }
     }
 

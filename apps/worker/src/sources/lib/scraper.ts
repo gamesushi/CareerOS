@@ -13,14 +13,26 @@ export type FetchOpts = {
 
 /** 取 JSON，非 2xx 抛错（由 watchPoll 捕获并记录）。 */
 export async function fetchJson<T = unknown>(url: string, opts: FetchOpts = {}): Promise<T> {
-  const res = await fetch(url, {
-    method: opts.method ?? "GET",
-    body: opts.body,
-    headers: { "User-Agent": UA, Accept: "application/json", ...opts.headers },
-    signal: AbortSignal.timeout(opts.timeout ?? 20_000),
-  });
-  if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
-  return (await res.json()) as T;
+  // 429（被限流）/ 503 时退避重试：先看 Retry-After，没有就 3s、6s。最多重试 2 次。
+  // 大公司招聘站（如 Workday）对短时间连续请求会限流，不重试就整个来源当次失败。
+  const MAX_RETRY = 2;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      method: opts.method ?? "GET",
+      body: opts.body,
+      headers: { "User-Agent": UA, Accept: "application/json", ...opts.headers },
+      signal: AbortSignal.timeout(opts.timeout ?? 20_000),
+    });
+    if ((res.status === 429 || res.status === 503) && attempt < MAX_RETRY) {
+      const ra = Number(res.headers.get("retry-after"));
+      const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 15) * 1000 : 3000 * 2 ** attempt;
+      await res.body?.cancel().catch(() => {});
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+    if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+    return (await res.json()) as T;
+  }
 }
 
 /** 取 HTML 文本。 */

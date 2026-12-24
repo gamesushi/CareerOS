@@ -1215,5 +1215,7 @@
   "pricing.onFree": "You are on Free: about 3 tailored resumes a month. Get a pass for your search.",
   "pricing.upgrade": "See passes",
   "pricing.extend": "Extend",
-  "tokens.tierP": "Pass"
+  "tokens.tierP": "Pass",
+  "monitor.sourceBroken": "This source has been failing recently and may return no new jobs for now",
+  "monitor.sourceBrokenShort": "unavailable"
 }

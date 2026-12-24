@@ -12,6 +12,7 @@ import { handleCostAlertJob } from "./jobs/costAlertCheck";
 import { handleScoreDiscoveredJob } from "./jobs/scoreDiscovered";
 import { handleFetchWorkdayJob } from "./jobs/fetchWorkdayJob";
 import { handleWeeklyDigestJob } from "./jobs/weeklyDigest";
+import { handleSourceHealthCheckJob } from "./jobs/sourceHealthCheck";
 
 // AI 任务 worker：队列拓扑见 docs/design/04-ai-workflows.md §5
 // 并发 2、超时由各步骤自身控制（docreader 120s、LLM 110s）
@@ -26,6 +27,7 @@ const connection = {
 
 export const AI_QUEUE = "ai";
 export const WATCH_QUEUE = "watch";
+export const HEALTH_QUEUE = "health";
 
 type AiJobName = "resume_parse" | "jd_parse" | "resume_generate" | "resume_derive" | "profile_generate" | "worklog_summarize" | "job_match" | "score_discovered" | "fetch_workday_job";
 
@@ -91,9 +93,17 @@ void watchQueue
   .upsertJobScheduler("cost-alert-scheduler", { every: 60 * 60_000 }, { name: "cost_alert_check", data: {} })
   .then(() => console.log("[alert] cost-alert scheduler armed (hourly)"));
 
+// 来源体检：每 6 小时对每个来源取一页，写入 source_health（独立队列，慢也不会挡住监测轮询）。
+const healthQueue = new Queue(HEALTH_QUEUE, { connection });
+const healthWorker = new Worker(HEALTH_QUEUE, async () => handleSourceHealthCheckJob(), { connection, concurrency: 1 });
+healthWorker.on("failed", (job, err) => console.error(`[health] failed ${job?.name}#${job?.id}: ${err.message}`));
+void healthQueue
+  .upsertJobScheduler("source-health-scheduler", { every: 6 * 60 * 60_000 }, { name: "source_health_check", data: {} })
+  .then(() => console.log("[health] source-health scheduler armed (every 6h)"));
+
 // 每周岗位提醒：每周一 01:00 UTC（北京 9 点、东京 10 点）
 void watchQueue
   .upsertJobScheduler("weekly-digest-scheduler", { pattern: "0 1 * * 1" }, { name: "weekly_digest", data: {} })
   .then(() => console.log("[digest] weekly-digest scheduler armed (Mon 01:00 UTC)"));
 
-console.log(`[worker] listening on queues "${AI_QUEUE}", "${WATCH_QUEUE}" (redis ${redisUrl.host})`);
+console.log(`[worker] listening on queues "${AI_QUEUE}", "${WATCH_QUEUE}", "${HEALTH_QUEUE}" (redis ${redisUrl.host})`);

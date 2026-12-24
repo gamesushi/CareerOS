@@ -49,6 +49,7 @@ import {
   runwaySource, mercorSource, fireworksSource, lambdaSource, cursorSource,
   supercellSource, ghostSource, xaiSource, stabilityaiSource, thinkingmachinesSource,
 } from "./tech";
+import { CATALOG } from "./catalog";
 import { spotifySource, binanceSource, angellistSource, theAthleticSource, houzzSource } from "./lever";
 
 // 新增来源：实现 JobSource 后在此注册。
@@ -182,6 +183,8 @@ export const SOURCES: Record<string, JobSource> = {
   [angellistSource.id]: angellistSource,
   [theAthleticSource.id]: theAthleticSource,
   [houzzSource.id]: houzzSource,
+  // 2026-12 扩充：大公司官网招聘（Workday / SmartRecruiters / Workable、亚马逊、中国大厂官网），见 catalog.ts
+  ...Object.fromEntries(CATALOG.map((c) => [c.source.id, c.source])),
 };
 
 export const SOURCE_IDS = Object.keys(SOURCES);
