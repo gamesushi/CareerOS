@@ -3,7 +3,8 @@
 
 -- AiRun 增加本次消耗的内部 token 与真实 ¥ 成本列
 ALTER TABLE "ai_runs" ADD COLUMN "cost_tokens" INTEGER;
-ALTER TABLE "ai_runs" ADD COLUMN "cost_usd" DECIMAL(10, 6);
+-- init 迁移已建过 cost_usd，这里用 IF NOT EXISTS，否则全新库上会报"列已存在"
+ALTER TABLE "ai_runs" ADD COLUMN IF NOT EXISTS "cost_usd" DECIMAL(10, 6);
 
 -- 档位枚举（与 schema enum TokenTxKind 保持一致）
 CREATE TYPE "token_tx_kind" AS ENUM ('consume', 'grant', 'deduct');
