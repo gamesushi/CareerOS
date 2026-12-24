@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["apps/web/src/**/*.test.ts", "packages/shared/src/**/*.test.ts"],
+    include: ["apps/web/src/**/*.test.ts", "apps/worker/src/**/*.test.ts", "packages/shared/src/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/*.db.test.ts"], // DB 层由 vitest.db.config.ts 单独跑
     globals: false,
   },

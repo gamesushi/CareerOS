@@ -999,5 +999,7 @@
   "pricing.onFree": "現在は無料プラン（毎月 約 3 通）。転職活動中はパスがおすすめです。",
   "pricing.upgrade": "パスを見る",
   "pricing.extend": "延長する",
-  "tokens.tierP": "パス"
+  "tokens.tierP": "パス",
+  "monitor.sourceBroken": "このソースは最近連続して取得に失敗しており、新着が出ない可能性があります",
+  "monitor.sourceBrokenShort": "一時不可"
 }

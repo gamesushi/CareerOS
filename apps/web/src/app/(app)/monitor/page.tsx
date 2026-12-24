@@ -181,6 +181,18 @@ export default function MonitorPage() {
     setForm((f) => ({ ...f, sourceRegions: [], sourceIndustries: [] }));
   };
 
+  // 暂时不可用的来源（体检 / 抓取连续失败）：选来源时标灰提示，仍可选（可能马上恢复）
+  const [brokenSources, setBrokenSources] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let active = true;
+    void api<{ broken: string[] }>("/sources/health", { silent: true }).then((r) => {
+      if (active && r) setBrokenSources(new Set(r.broken));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   type Cal = { strong: number; moderate: number; weak: number; unscored: number; scored: number; verdict: string };
   const load = useCallback(async () => {
     const [w, j, c] = await Promise.all([
@@ -461,7 +473,14 @@ export default function MonitorPage() {
                           })
                         }
                       >
-                        <Badge variant={on ? "default" : "outline"}>{s.label}</Badge>
+                        <Badge
+                          variant={on ? "default" : "outline"}
+                          className={brokenSources.has(s.id) ? "opacity-50" : undefined}
+                          title={brokenSources.has(s.id) ? t("monitor.sourceBroken") : undefined}
+                        >
+                          {s.label}
+                          {brokenSources.has(s.id) && ` · ${t("monitor.sourceBrokenShort")}`}
+                        </Badge>
                       </button>
                     );
                   })}

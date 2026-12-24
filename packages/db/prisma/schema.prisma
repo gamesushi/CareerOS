@@ -1241,3 +1241,21 @@ model PassPurchase {
   @@index([userId, createdAt(sort: Desc)])
   @@map("pass_purchases")
 }
+
+// 岗位来源健康：每个来源一行。由 worker 在两处写入——
+//  1) 每次监测任务真实抓取该来源后（成功 / 失败）；
+//  2) 每 6 小时的体检（对每个来源取一页，空结果且之前有过岗位 = 疑似失效）。
+// 连续失败 ≥ 3 次，用户选来源时会标"暂时不可用"，管理后台"来源健康"页置顶。
+model SourceHealth {
+  sourceId            String    @id @map("source_id") @db.VarChar(64)
+  lastOkAt            DateTime? @map("last_ok_at") @db.Timestamptz()
+  lastFailAt          DateTime? @map("last_fail_at") @db.Timestamptz()
+  lastError           String?   @map("last_error") @db.VarChar(500)
+  lastCount           Int?      @map("last_count") // 最近一次体检 / 抓取拿到的条数
+  baselineCount       Int       @default(0) @map("baseline_count") // 体检见过的最大条数（用来判断"突然变 0"）
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  lastProbeAt         DateTime? @map("last_probe_at") @db.Timestamptz()
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("source_health")
+}

@@ -1215,5 +1215,7 @@
   "pricing.onFree": "当前是免费版：每月约 3 份定制简历。求职高峰期可以买月卡或季卡。",
   "pricing.upgrade": "查看月卡",
   "pricing.extend": "续买",
-  "tokens.tierP": "月卡"
+  "tokens.tierP": "月卡",
+  "monitor.sourceBroken": "这个来源最近连续抓取失败，暂时可能没有新岗位",
+  "monitor.sourceBrokenShort": "暂不可用"
 }

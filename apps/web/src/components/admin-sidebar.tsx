@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Inbox,
   Coins,
+  Radar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,7 @@ const NAV = [
   { href: "/admin/tokens", label: "Token 管理", icon: Coins, live: true },
   { href: "/admin/jobs", label: "内容运营", icon: ClipboardCheck, live: true },
   { href: "/admin/review", label: "录入审核", icon: Inbox, live: true },
+  { href: "/admin/sources", label: "来源健康", icon: Radar, live: true },
   { href: "/admin/system", label: "系统健康", icon: Server, live: true },
   { href: "/admin/flags", label: "灰度开关", icon: ToggleRight, live: true },
   { href: "/admin/audit", label: "审计", icon: ScrollText, live: true },
