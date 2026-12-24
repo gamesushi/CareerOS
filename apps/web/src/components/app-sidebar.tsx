@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   KanbanSquare,
   PenLine,
+  FolderTree,
   Handshake,
   BarChart3,
   ListChecks,
@@ -58,6 +59,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
   {
     labelKey: "nav.group.docs",
     items: [
+      { href: "/workspace", key: "nav.workspace", icon: FolderTree },
       { href: "/resumes", key: "nav.resumes", icon: FileText },
       { href: "/imports", key: "nav.imports", icon: FileUp },
       { href: "/knowledge", key: "nav.knowledge", icon: Library },

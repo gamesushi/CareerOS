@@ -12,6 +12,7 @@ export type ChatResult = {
 export type ChatOptions = {
   system: string;
   user: string;
+  history?: { role: "user" | "assistant"; content: string }[]; // 之前的对话轮次（位于 system 与最终 user 之间）
   json?: boolean;
   temperature?: number;
   model?: string; // 覆盖默认模型（如创作类任务用更快的 deepseek-chat 而非推理模型）
@@ -67,6 +68,7 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
         model,
         messages: [
           { role: "system", content: opts.system },
+          ...(opts.history ?? []),
           { role: "user", content: opts.user },
         ],
         temperature: opts.temperature ?? 0.1,

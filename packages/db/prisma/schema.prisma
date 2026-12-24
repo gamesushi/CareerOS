@@ -202,6 +202,7 @@ model User {
   educations          Education[]
   honors              Honor[]
   workLogs            WorkLog[]
+  mdDocuments         MdDocument[]
   resumeImports       ResumeImport[]
   jds                 JobDescription[]
   jobMatches          JobMatch[]
@@ -1237,4 +1238,22 @@ model PassPurchase {
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("pass_purchases")
+}
+
+// ============ Markdown 工作区（MD 优先：纯文本唯一数据源） ============
+
+model MdDocument {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  // 虚拟路径，如 "01_工作笔记/2026-12-24.md"、"03_主工作履历.md"
+  path      String   @db.VarChar(300)
+  content   String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, path])
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("md_documents")
 }
