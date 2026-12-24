@@ -6,6 +6,8 @@ import { TosGate } from "@/components/tos-gate";
 import { BannedScreen } from "@/components/banned-screen";
 import { EmailVerificationGate } from "@/components/email-verification-gate";
 import { CURRENT_TOS_VERSION } from "@/lib/tos";
+import { ForceSignOut } from "@/components/force-sign-out";
+import { emailVerificationRequired } from "@/lib/verification";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -16,12 +18,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const u = session.user.id
     ? await prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { role: true, bannedAt: true, deletedAt: true, tosVersion: true, emailVerified: true },
+        select: {
+          role: true,
+          bannedAt: true,
+          deletedAt: true,
+          tosVersion: true,
+          emailVerified: true,
+          careerProfile: { select: { personal: true } },
+        },
       })
     : null;
 
-  // 软删兜底（数据层 requireUser 已挡，这里避免进空壳）
-  if (u?.deletedAt) redirect("/login");
+  // 会话有效但账号已注销 / DB 里没有这个用户：先清会话再回登录页（直接 redirect 会和登录页互相跳转）
+  if (!u || u.deletedAt) return <ForceSignOut />;
 
   // 封禁拦截：被封用户直接看封禁页，避免「进 UI 壳但 API 全 403」的不一致体验。
   if (u?.bannedAt) {
@@ -30,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // 邮箱验证硬拦截：已登录但未验证邮箱的用户被挡在应用之外，必须先验证才能使用任何功能。
   // 与封禁拦截一致以 DB 取权威值；用户点击验证邮件链接后 emailVerified 落库，下次导航即放行。
-  if (u && !u.emailVerified) {
+  if (!u.emailVerified && emailVerificationRequired()) {
     return <EmailVerificationGate email={session.user.email ?? ""} />;
   }
 
@@ -46,12 +55,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // 角色以 DB 为准（修复 JWT role 滞后），即时同步侧边栏与管理入口。
   const isAdmin = u?.role === "admin";
 
+  // 用户证件照（base64 dataURL），用于侧栏头像，有即显示、无则回退首字母。
+  const userPhoto =
+    (u?.careerProfile?.personal as unknown as { photo?: string } | undefined)?.photo ?? null;
+
   return (
     <div data-app-shell className="flex min-h-screen">
       <AppSidebar
         userName={session.user.name ?? ""}
         userEmail={session.user.email ?? ""}
         isAdmin={isAdmin}
+        userPhoto={userPhoto}
       />
       <main className="min-w-0 flex-1 bg-muted/20 px-8 py-6">{children}</main>
       {!tosOk && <TosGate isUpdate={tosIsUpdate} />}

@@ -1,6 +1,7 @@
 import { prisma } from "@careeros/db";
 import { workLogInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, toDate } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 import { aiQueue } from "@/lib/queue";
 
 export const GET = handler(async (req) => {
@@ -31,6 +32,8 @@ export const GET = handler(async (req) => {
 export const POST = handler(async (req) => {
   const { userId } = await requireUser();
   const input = await parseBody(req, workLogInput);
+  await assertOwned("skill", userId, input.skillIds);
+  await assertOwned("project", userId, input.projectIds);
   const created = await prisma.workLog.create({
     data: {
       userId,

@@ -24,6 +24,12 @@ export const PUT = handler(async (req, { params }) => {
   const { id } = await params;
   await findOwned(userId, id);
   const input = await parseBody(req, skillInput);
+  // 改名撞上已有技能：返回 409（旧实现直接撞唯一键，报“服务器内部错误”）
+  const nameNorm = normalizeSkill(input.name);
+  const clash = await prisma.skill.findUnique({ where: { userId_nameNorm: { userId, nameNorm } } });
+  if (clash && clash.id !== id) {
+    throw new ApiError(409, "duplicate", `技能「${clash.name}」已存在`, { id: clash.id });
+  }
   const updated = await prisma.skill.update({
     where: { id },
     data: {

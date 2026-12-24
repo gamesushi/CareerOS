@@ -64,6 +64,7 @@ enum ResumeType {
   ja_rirekisho
   linkedin
   cover_letter
+  cv
 
   @@map("resume_type")
 }
@@ -139,7 +140,7 @@ enum AiRunStatus {
 
 // 工作授权状态（应聘表单合规字段，如字节/美企岗）
 enum WorkAuthStatus {
-  us_authorized      // 可在美国无限制工作
+  us_authorized // 可在美国无限制工作
   requires_sponsorship // 需要签证赞助/转移
   other
 
@@ -148,11 +149,11 @@ enum WorkAuthStatus {
 
 // 语言熟练度
 enum LanguageProficiency {
-  native            // 母语
-  fluent            // 流利
-  professional      // 职业级
-  conversational    // 日常交流
-  basic             // 基础
+  native // 母语
+  fluent // 流利
+  professional // 职业级
+  conversational // 日常交流
+  basic // 基础
 
   @@map("language_proficiency")
 }
@@ -160,55 +161,67 @@ enum LanguageProficiency {
 // ============ 用户与认证（Auth.js Prisma Adapter 标准模型 + 业务字段） ============
 
 model User {
-  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email         String    @unique @db.Citext
-  name          String    @db.VarChar(128)
-  emailVerified DateTime? @map("email_verified")
-  image         String?   @map("avatar_url")
-  role          UserRole  @default(user)
-  locale        String    @default("zh") @db.VarChar(8)
-  region        String?   @db.VarChar(64)
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String          @unique @db.Citext
+  name           String          @db.VarChar(128)
+  emailVerified  DateTime?       @map("email_verified")
+  image          String?         @map("avatar_url")
+  role           UserRole        @default(user)
+  locale         String?         @db.VarChar(8) // 用户显式设置的语言；null 表示未设置，首次按 Accept-Language 自动检测
+  region         String?         @db.VarChar(64)
   // 应聘表单补充字段（对照字节等美企申请）
-  mobile         String?   @db.VarChar(64)            // 手机
-  preferredCity  String?   @map("preferred_city") @db.VarChar(128) // 意向工作城市
+  mobile         String?         @db.VarChar(64) // 手机
+  preferredCity  String?         @map("preferred_city") @db.VarChar(128) // 意向工作城市
   workAuthStatus WorkAuthStatus? @map("work_auth_status")
-  snsLinks       Json      @map("sns_links") @default("[]") // [{ network, url, username }]
-  languages      Json      @default("[]")              // [{ name, proficiency }]
-  jobStatus     JobStatus @default(passive) @map("job_status")
-  privacy       Json      @default("{\"profile_public\": false, \"resume_searchable\": false, \"recruiter_contact\": false, \"feed_visible\": false}")
-  weknoraKbId   String?   @map("weknora_kb_id") @db.VarChar(64)
-  weknoraApiKey String?   @map("weknora_api_key")
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
-  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz()
-  bannedAt      DateTime? @map("banned_at") @db.Timestamptz() // 管理员封禁：非空即被封，鉴权层即时拒绝
-  tosAcceptedAt DateTime? @map("tos_accepted_at") @db.Timestamptz() // 同意《用户协议》《隐私政策》的时间（留痕证据）
-  tosVersion    String?   @map("tos_version") @db.VarChar(32)       // 同意的条款版本；与当前版本不一致时登录后强制重新确认
-  passwordHash  String?   @map("password_hash") @db.VarChar(255)    // 本地密码登录的 scrypt 哈希；null = 仅 Google/OAuth 登录（无本地密码）
+  snsLinks       Json            @default("[]") @map("sns_links") // [{ network, url, username }]
+  languages      Json            @default("[]") // [{ name, proficiency }]
+  jobStatus      JobStatus       @default(passive) @map("job_status")
+  privacy        Json            @default("{\"profile_public\": false, \"resume_searchable\": false, \"recruiter_contact\": false, \"feed_visible\": false}")
+  weknoraKbId    String?         @map("weknora_kb_id") @db.VarChar(64)
+  weknoraApiKey  String?         @map("weknora_api_key")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz()
+  bannedAt       DateTime?       @map("banned_at") @db.Timestamptz() // 管理员封禁：非空即被封，鉴权层即时拒绝
+  tosAcceptedAt  DateTime?       @map("tos_accepted_at") @db.Timestamptz() // 同意《用户协议》《隐私政策》的时间（留痕证据）
+  tosVersion     String?         @map("tos_version") @db.VarChar(32) // 同意的条款版本；与当前版本不一致时登录后强制重新确认
+  passwordHash   String?         @map("password_hash") @db.VarChar(255) // 本地密码登录的 scrypt 哈希；null = 仅 Google/OAuth 登录（无本地密码）
+  onboardingDone Boolean       @default(false) @map("onboarding_done") // 是否已走完新手引导（仪表盘据此不再提示）
+  weeklyDigest   Boolean       @default(true) @map("weekly_digest") // 是否接收每周岗位提醒邮件
+  passUntil      DateTime?     @map("pass_until") @db.Timestamptz() // C 端月卡 / 季卡有效期（为空或已过 = 免费用户）
+  passPlan       String?       @map("pass_plan") @db.VarChar(16) // 最近一次购买的方案：month | quarter
 
-  accounts      Account[]
-  sessions      Session[]
-  careerProfile CareerProfile?
-  experiences   CareerExperience[]
-  projects      Project[]
-  skills        Skill[]
-  achievements  Achievement[]
-  educations    Education[]
-  honors        Honor[]
-  workLogs      WorkLog[]
-  resumeImports ResumeImport[]
-  jds           JobDescription[]
-  jobMatches    JobMatch[]
-  resumes       Resume[]
-  embeddings    Embedding[]
-  aiRuns        AiRun[]
-  connectionsFrom Connection[] @relation("ConnFrom")
-  connectionsTo   Connection[] @relation("ConnTo")
-  jobWatches      JobWatch[]
-  discoveredJobs  DiscoveredJob[]
-  adminActions    AdminAuditLog[] @relation("AdminActor")
-  applications    Application[]
+  accounts            Account[]
+  sessions            Session[]
+  careerProfile       CareerProfile?
+  experiences         CareerExperience[]
+  projects            Project[]
+  skills              Skill[]
+  skillAliases        SkillAlias[]
+  achievements        Achievement[]
+  educations          Education[]
+  honors              Honor[]
+  workLogs            WorkLog[]
+  resumeImports       ResumeImport[]
+  jds                 JobDescription[]
+  jobMatches          JobMatch[]
+  resumes             Resume[]
+  embeddings          Embedding[]
+  aiRuns              AiRun[]
+  connectionsFrom     Connection[]         @relation("ConnFrom")
+  connectionsTo       Connection[]         @relation("ConnTo")
+  jobWatches          JobWatch[]
+  discoveredJobs      DiscoveredJob[]
+  jobPostings         JobPosting[]         @relation("PostedJobs")
+  orgMemberships      OrganizationMember[]
+  jobApplications     JobApplication[]     @relation("CandidateApplications")
+  adminActions        AdminAuditLog[]      @relation("AdminActor")
+  applications        Application[]
   passwordResetTokens PasswordResetToken[]
+  tokenBalance        TokenBalance?
+  tokenTransactions   TokenTransaction[]
+
+  passPurchases PassPurchase[]
 
   @@map("users")
 }
@@ -255,17 +268,31 @@ model VerificationToken {
 
 // 密码找回：每次申请生成一次性 token。DB 仅存 SHA-256 哈希，原始 token 只在重置链接里出现（不落库）。
 model PasswordResetToken {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  token     String   @unique // SHA-256(raw token)
-  expiresAt DateTime @map("expires_at")
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  token     String    @unique // SHA-256(raw token)
+  expiresAt DateTime  @map("expires_at")
   usedAt    DateTime? @map("used_at")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz()
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+// 邮件验证码（OTP）登录：每次请求生成 6 位码，DB 存明文码 + 过期时间 + 尝试次数。
+// 同一邮箱只保留最新一条有效码（请求时先删旧），避免旧码复用。
+model EmailOtp {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email     String   @db.Citext
+  code      String   @db.VarChar(16)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz()
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@index([email])
+  @@map("email_otps")
 }
 
 // ============ 职业画像与实体 ============
@@ -276,7 +303,7 @@ model CareerProfile {
   headline        String?  @db.VarChar(128)
   summary         String?
   // 简历共享个人信息（与每份简历解耦）：证件照 base64、联系地址、日本履历书专用字段。
-  personal        Json      @default("{}") @map("personal")
+  personal        Json     @default("{}") @map("personal")
   careerTags      String[] @default([]) @map("career_tags")
   careerLevel     String?  @map("career_level") @db.VarChar(32)
   yearsExperience Decimal? @map("years_experience") @db.Decimal(4, 1)
@@ -295,6 +322,7 @@ model CareerExperience {
   userId         String       @map("user_id") @db.Uuid
   company        String       @db.VarChar(128)
   companyNorm    String       @map("company_norm") @db.VarChar(128)
+  department     String?      @db.VarChar(128)
   title          String       @db.VarChar(128)
   employmentType String?      @map("employment_type") @db.VarChar(32)
   startDate      DateTime     @map("start_date") @db.Date
@@ -310,8 +338,8 @@ model CareerExperience {
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
   deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz()
 
-  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  import       ResumeImport?  @relation(fields: [importId], references: [id], onDelete: SetNull)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  import       ResumeImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
   projects     Project[]
   achievements Achievement[]
 
@@ -368,9 +396,28 @@ model Skill {
   evidences SkillEvidence[]
   projects  ProjectSkill[]
   workLogs  WorkLogSkill[]
+  aliases   SkillAlias[]
 
   @@unique([userId, nameNorm])
   @@map("skills")
+}
+
+// 用户级技能同义别名：JD 里的技能名（如"用户研究方法"）映射到用户已有的技能（如"用户研究"），
+// 用于弥补全局 SKILL_ALIASES 无法覆盖的个人化近义。匹配时作为精确命中后的兜底（第二优先级）。
+model SkillAlias {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  aliasNorm String   @map("alias_norm") @db.VarChar(80)
+  skillId   String   @map("skill_id") @db.Uuid
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, aliasNorm])
+  @@index([skillId])
+  @@map("skill_aliases")
 }
 
 model SkillEvidence {
@@ -437,15 +484,15 @@ model Education {
 
 // 荣誉奖项（对照应聘表单 Honor and Awards 区块）
 model Honor {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
-  title       String   @db.VarChar(200)
-  issuer      String?  @db.VarChar(160) // 颁发机构
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  title       String    @db.VarChar(200)
+  issuer      String?   @db.VarChar(160) // 颁发机构
   date        DateTime? @map("date") @db.Date
   description String?
-  sortOrder   Int      @default(0) @map("sort_order")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -583,24 +630,28 @@ model JobMatch {
 }
 
 model Resume {
-  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId      String       @map("user_id") @db.Uuid
-  title       String       @db.VarChar(160)
-  resumeType  ResumeType   @map("resume_type")
-  version     Int          @default(1)
-  templateId  String       @default("openresume-classic") @map("template_id") @db.VarChar(64)
-  resumeJson  Json         @map("resume_json")
-  jdId        String?      @map("jd_id") @db.Uuid
-  status      ResumeStatus @default(draft)
-  pdfFileKey  String?      @map("pdf_file_key")
-  generatedAt DateTime     @default(now()) @map("generated_at") @db.Timestamptz()
-  updatedAt   DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
-  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz()
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  title          String       @db.VarChar(160)
+  resumeType     ResumeType   @map("resume_type")
+  version        Int          @default(1)
+  templateId     String       @default("openresume-classic") @map("template_id") @db.VarChar(64)
+  resumeJson     Json         @map("resume_json")
+  jdId           String?      @map("jd_id") @db.Uuid
+  sourceResumeId String?      @map("source_resume_id") @db.Uuid
+  status         ResumeStatus @default(draft)
+  pdfFileKey     String?      @map("pdf_file_key")
+  generatedAt    DateTime     @default(now()) @map("generated_at") @db.Timestamptz()
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz()
 
-  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  jd      JobDescription? @relation(fields: [jdId], references: [id], onDelete: SetNull)
-  matches JobMatch[]
-  applications Application[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jd              JobDescription?  @relation(fields: [jdId], references: [id], onDelete: SetNull)
+  sourceResume    Resume?          @relation("ResumeDerivation", fields: [sourceResumeId], references: [id], onDelete: SetNull)
+  derivedResumes  Resume[]         @relation("ResumeDerivation")
+  matches         JobMatch[]
+  applications    Application[]
+  jobApplications JobApplication[]
 
   @@index([userId, updatedAt(sort: Desc)])
   @@map("resumes")
@@ -645,6 +696,7 @@ model JobWatch {
   enabled         Boolean   @default(true)
   lastRunAt       DateTime? @map("last_run_at") @db.Timestamptz()
   lastError       String?   @map("last_error")
+  lastResult      String?   @map("last_result") // 最近一次抓取结果 JSON：{scanned,created,updated,closed,deleted,found}
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
@@ -656,37 +708,38 @@ model JobWatch {
 }
 
 model DiscoveredJob {
-  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  watchId     String              @map("watch_id") @db.Uuid
-  userId      String              @map("user_id") @db.Uuid
-  source      String              @db.VarChar(32)
-  externalId  String              @map("external_id") @db.VarChar(128)
-  title       String              @db.VarChar(200)
-  company     String?             @db.VarChar(128)
-  location    String?             @db.VarChar(128)
-  salary      String?             @db.VarChar(64)
-  url         String
-  snippet     String?             // 职责摘要（列表接口给多少存多少）
-  publishedAt DateTime?           @map("published_at") @db.Timestamptz()
-  raw         Json?
-  categories  Json      @default("[]") @map("categories") // 品类标签数组（游戏/金融/技术…）
-  roles       Json      @default("[]") // 职种标签数组（派生自 sources/lib/taxonomy.ts）
-  regions     Json      @default("[]") // 地区标签数组（location 归一化）
-  languages   Json      @default("[]") // 语言标签数组（JD 文本检测）
-  experience  Json      @default("[]") // 经验级别数组（JD 文本检测）
-  status      DiscoveredJobStatus @default(new)
-  jdId        String?             @map("jd_id") @db.Uuid
-  takenDownAt   DateTime? @map("taken_down_at") @db.Timestamptz() // 管理员下架（诈骗/幽灵岗）：非空则不进用户 feed
-  takenDownById String?   @map("taken_down_by_id") @db.Uuid       // 下架操作的管理员 id（审计冗余）
-  matchScore    Float?    @map("match_score")                     // 岗位↔用户档案 fit 分（0-100，embedding），null=未评分
-  matchReasons  Json?     @map("match_reasons")                   // [{ type, label, similarity }] 命中理由
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  watchId       String              @map("watch_id") @db.Uuid
+  userId        String              @map("user_id") @db.Uuid
+  source        String              @db.VarChar(32)
+  externalId    String              @map("external_id") @db.VarChar(128)
+  title         String              @db.VarChar(200)
+  company       String?             @db.VarChar(128)
+  location      String?             @db.VarChar(128)
+  salary        String?             @db.VarChar(64)
+  url           String
+  snippet       String? // 职责摘要（列表接口给多少存多少）
+  publishedAt   DateTime?           @map("published_at") @db.Timestamptz()
+  raw           Json?
+  categories    Json                @default("[]") @map("categories") // 品类标签数组（游戏/金融/技术…）
+  roles         Json                @default("[]") // 职种标签数组（派生自 sources/lib/taxonomy.ts）
+  regions       Json                @default("[]") // 地区标签数组（location 归一化）
+  languages     Json                @default("[]") // 语言标签数组（JD 文本检测）
+  experience    Json                @default("[]") // 经验级别数组（JD 文本检测）
+  status        DiscoveredJobStatus @default(new)
+  jdId          String?             @map("jd_id") @db.Uuid
+  takenDownAt   DateTime?           @map("taken_down_at") @db.Timestamptz() // 管理员下架（诈骗/幽灵岗）：非空则不进用户 feed
+  takenDownById String?             @map("taken_down_by_id") @db.Uuid // 下架操作的管理员 id（审计冗余）
+  matchScore    Float?              @map("match_score") // 岗位↔用户档案 fit 分（0-100，embedding），null=未评分
+  matchReasons  Json?               @map("match_reasons") // [{ type, label, similarity }] 命中理由
   // 审核流：抓取数据默认 approved；用户录入（source=user/import）写 pending，
   // 过审前不进公共统计/排行榜，仅提交者本人 feed 可见（标「审核中」）。
-  reviewStatus   JobReviewStatus @default(approved) @map("review_status")
-  reviewedAt     DateTime?       @map("reviewed_at") @db.Timestamptz()
-  reviewedById   String?         @map("reviewed_by_id") @db.Uuid   // 审核操作的管理员 id（审计冗余）
-  reviewNote     String?         @map("review_note") @db.VarChar(500) // 拒绝理由等备注
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  reviewStatus  JobReviewStatus     @default(approved) @map("review_status")
+  reviewedAt    DateTime?           @map("reviewed_at") @db.Timestamptz()
+  reviewedById  String?             @map("reviewed_by_id") @db.Uuid // 审核操作的管理员 id（审计冗余）
+  reviewNote    String?             @map("review_note") @db.VarChar(500) // 拒绝理由等备注
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  closedAt      DateTime?           @map("closed_at") @db.Timestamptz() // 停招时间：该次运行未在抓取结果中出现则标记；超 14 天由 worker 清理
 
   watch JobWatch        @relation(fields: [watchId], references: [id], onDelete: Cascade)
   user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -696,6 +749,216 @@ model DiscoveredJob {
   @@index([userId, status, createdAt(sort: Desc)])
   @@index([reviewStatus, createdAt(sort: Desc)]) // 审核队列扫描
   @@map("discovered_jobs")
+}
+
+// ============ 已下线：B 端雇主发岗 / 组织 / 订阅 / 站内投递 ============
+// 下面这些模型（JobPosting、Organization*、OrganizationSubscription、JobApplication 等）对应的功能和代码已全部删除，
+// 表和数据保留，没有任何代码在读写它们。需要彻底清理时，另写一个 DROP TABLE 迁移（不可逆，先备份）。
+// ============ B 端雇主发岗（posting-only） ============
+// 与 DiscoveredJob 的关键区别：DiscoveredJob 是「每用户私有」的抓取 feed（按 userId 行级隔离），
+// JobPosting 是「全局公共」的雇主发布岗，任何候选人都能看到同一批。两者语义不同，故分表。
+
+enum OrgType {
+  individual_hr // HR 个人
+  startup // 创业公司
+  non_company_team // 创业团队（未注册主体）
+  enterprise // 预留：大型企业，首期表单不可选（多有自有 ATS，需求弱）
+
+  @@map("org_type")
+}
+
+// 发布者以什么身份发岗（与 OrgType 解耦：同一家公司里可能是 HR、用人经理或员工内推）
+enum PosterRole {
+  hr // HR
+  hiring_manager // 用人经理
+  employee_referral // 内推
+
+  @@map("poster_role")
+}
+
+// 公司 / 团队成立年限，供候选端了解企业阶段
+enum CompanyStage {
+  unregistered // 尚未注册
+  startup_0_3 // 0-3 年（初创期）
+  growth_3_5 // 3-5 年（成长期）
+  stable_5_10 // 5-10 年（稳定期）
+  mature_10plus // 10 年以上（成熟期）
+
+  @@map("company_stage")
+}
+
+enum JobPostingStatus {
+  draft
+  open
+  closed
+
+  @@map("job_posting_status")
+}
+
+// 站内投递状态。刻意不复用 ApplicationStage——那张表是候选人自己的看板
+// （considering「想投」在雇主视角下没有意义），两者归属方与可见范围都不同。
+enum JobApplicationStatus {
+  submitted // 已投递
+  screening // 筛选中
+  interview // 面试中
+  offer // 已发 offer
+  rejected // 不合适
+  withdrawn // 候选人撤回（终态）
+
+  @@map("job_application_status")
+}
+
+enum OrgMemberRole {
+  owner // 建组织的人，唯一能删组织
+  admin // 可改资料、可管成员
+  recruiter // 只能发岗 / 管自己的岗
+
+  @@map("org_member_role")
+}
+
+// 组织实体（Phase 2）。Phase 1 的岗位只挂在个人名下、company 是自由填写的字符串，
+// 同一家公司的两个岗之间没有任何关联；有了 Organization 才能做公司主页与岗位归属。
+// 注意：orgId 保持可空——个人 HR 不建组织也要能继续发岗（不破坏 Phase 1 行为）。
+model Organization {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String   @unique @db.VarChar(64) // 公开主页 /c/<slug>
+  name        String   @db.VarChar(160)
+  orgType     OrgType  @map("org_type") // 与 JobPosting.orgType 同一词表
+  logoUrl     String?  @map("logo_url") // 展示地址：上传的是 /api/public/org-logo/<id>，也允许直接填外链
+  logoKey     String?  @map("logo_key") // 上传到对象存储的 key；外链 logo 时为空
+  website     String?  @db.VarChar(255)
+  description String? // 公司介绍，公开主页展示
+  industry    String?  @db.VarChar(64)
+  size        String?  @db.VarChar(32) // 1-10 / 11-50 / 51-200 / 200+
+  location    String?  @db.VarChar(128)
+  verified    Boolean  @default(false) // 预留：企业实名认证，首期不强制
+  // Stripe 订阅：每个组织对应一个 Stripe Customer，首次创建结账会话后写入。
+  stripeCustomerId String? @map("stripe_customer_id") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  members       OrganizationMember[]
+  postings      JobPosting[]
+  subscription  OrganizationSubscription?
+
+  @@index([stripeCustomerId])
+  @@map("organizations")
+}
+
+// ============ Stripe 订阅（B 端组织月费） ============
+// 订阅生命周期由 Stripe Webhook 驱动，这里只落最终状态。一个组织一行。
+
+model OrganizationSubscription {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String   @unique @map("org_id") @db.Uuid
+  stripeCustomerId    String   @map("stripe_customer_id") @db.VarChar(255)
+  stripeSubscriptionId String  @unique @map("stripe_subscription_id") @db.VarChar(255)
+  stripePriceId       String   @map("stripe_price_id") @db.VarChar(255)
+  planSlug            String   @map("plan_slug") @db.VarChar(64) // 对应 lib/billing/plans.ts 的套餐标识
+  // Stripe 订阅状态原值：trialing | active | past_due | canceled | unpaid | incomplete | paused
+  status              String   @map("status") @db.VarChar(32)
+  currentPeriodStart  DateTime @map("current_period_start") @db.Timestamptz()
+  currentPeriodEnd    DateTime @map("current_period_end") @db.Timestamptz()
+  cancelAtPeriodEnd   Boolean  @default(false) @map("cancel_at_period_end")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([stripeCustomerId])
+  @@map("organization_subscriptions")
+}
+
+// Stripe Webhook 幂等表：event id（evt_...）作主键，防 Stripe 重复投递导致重复开通。
+model StripeWebhookEvent {
+  id        String   @id // Stripe event id
+  type      String   @map("type") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@map("stripe_webhook_events")
+}
+
+// 站内投递：候选人 → 站内发布岗。与 Application（候选人自己的外部岗看板）是两件事，
+// 见 docs/b-end-phase3-apply.md §2。投递意味着候选人主动把这一份简历交给该雇主，
+// 雇主的可见范围也就到此为止——其他简历、职业知识库等一概不可见。
+model JobApplication {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jobPostingId String               @map("job_posting_id") @db.Uuid
+  candidateId  String               @map("candidate_id") @db.Uuid
+  resumeId     String?              @map("resume_id") @db.Uuid // 投递时选的那份简历
+  coverLetter  String?              @map("cover_letter")
+  status       JobApplicationStatus @default(submitted)
+  employerNote String?              @map("employer_note") @db.VarChar(1000) // 雇主备注，候选人不可见
+  statusAt     DateTime?            @map("status_at") @db.Timestamptz() // 最近一次状态变更
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  jobPosting JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  candidate  User       @relation("CandidateApplications", fields: [candidateId], references: [id], onDelete: Cascade)
+  // SetNull：候选人事后删简历，投递记录仍在（雇主看到「简历已被删除」），
+  // 比连带删掉整条投递合理
+  resume     Resume?    @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+
+  @@unique([jobPostingId, candidateId]) // 一个岗位每人只能投一次
+  @@index([jobPostingId, status, createdAt(sort: Desc)])
+  @@index([candidateId, createdAt(sort: Desc)])
+  @@map("job_applications")
+}
+
+model OrganizationMember {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String        @map("org_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  role      OrgMemberRole @default(recruiter)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model JobPosting {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  postedByUserId String           @map("posted_by_user_id") @db.Uuid
+  orgId          String?          @map("org_id") @db.Uuid // 预留：将来接 Organization/Company，历史岗不用迁移
+  // orgType 已从表单中移除；保留字段用于组织发布时反查，个人发布时为 null
+  orgType        OrgType?         @map("org_type")
+  // 发布者身份：与 OrgType 解耦，同一家公司也可能是 HR / 用人经理 / 员工内推
+  posterRole     PosterRole       @default(hr) @map("poster_role")
+  // 公司 / 团队成立年限
+  companyStage   CompanyStage     @default(unregistered) @map("company_stage")
+  company        String           @db.VarChar(128) // 展示用公司 / 团队名
+  title          String           @db.VarChar(200)
+  location       String?          @db.VarChar(128)
+  salary         String?          @db.VarChar(64)
+  description    String // 完整 JD 文本
+  url            String? // 外链申请地址；首期无站内投递
+  referralCode  String?          @map("referral_code") @db.VarChar(64) // 可选内推码（仅内推场景），供候选人投递时引用
+  categories     Json             @default("[]") // 品类标签数组，与 DiscoveredJob.categories 同构（game/finance/tech/ai）
+  status         JobPostingStatus @default(draft)
+  // 治理：复用 DiscoveredJob 同款审核流与下架能力，避免 B 端成为绕过审核的入口
+  reviewStatus   JobReviewStatus  @default(pending) @map("review_status")
+  reviewedAt     DateTime?        @map("reviewed_at") @db.Timestamptz()
+  reviewedById   String?          @map("reviewed_by_id") @db.Uuid // 审核管理员 id（审计冗余）
+  reviewNote     String?          @map("review_note") @db.VarChar(500)
+  takenDownAt    DateTime?        @map("taken_down_at") @db.Timestamptz() // 管理员下架：非空则不进候选端
+  takenDownById  String?          @map("taken_down_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  closedAt       DateTime?        @map("closed_at") @db.Timestamptz() // 发布者主动下架时间
+
+  postedBy     User             @relation("PostedJobs", fields: [postedByUserId], references: [id], onDelete: Cascade)
+  applications JobApplication[]
+  // SetNull 而非 Cascade：删组织不该连带删岗位，历史岗退化为「个人发布」
+  org          Organization?    @relation(fields: [orgId], references: [id], onDelete: SetNull)
+
+  @@index([status, reviewStatus, createdAt(sort: Desc)]) // 候选端公共流扫描
+  @@index([postedByUserId, createdAt(sort: Desc)]) // 「我的发布」
+  @@index([orgId, status, reviewStatus]) // 公司主页岗位列表
+  @@map("job_postings")
 }
 
 // ============ 社交（预留） / 向量 / 审计 ============
@@ -746,6 +1009,7 @@ model AiRun {
   costUsd       Decimal?    @map("cost_usd") @db.Decimal(10, 6)
   latencyMs     Int?        @map("latency_ms")
   error         String?
+  costTokens    Int?       @map("cost_tokens") // 本次消耗的内部 token（tokensIn+tokensOut），供成本看板
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz()
   finishedAt    DateTime?   @map("finished_at") @db.Timestamptz()
 
@@ -754,6 +1018,65 @@ model AiRun {
   @@index([userId, createdAt(sort: Desc)])
   @@index([kind, status])
   @@map("ai_runs")
+}
+
+// ============ Token 额度系统（docs/token-system-plan.md） ============
+// 内部 token 与 AI token 1:1：一次 AI 操作扣 tokensIn + tokensOut。
+// 免费额度按角色分档、一次性赠送、不自动刷新（耗尽需管理员 grant/充值）。
+
+enum TokenTxKind {
+  consume // 消费（AI 操作）
+  grant // 管理员发放/模拟充值（+）
+  deduct // 管理员扣减校正（-）
+  expire // 过期回收
+
+  @@map("token_tx_kind")
+}
+
+// 每用户一行余额（首次 AI 使用时惰性创建，按角色赠送免费额度）
+model TokenBalance {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  balance   Int      @default(0) // 当前余额（内部 token）
+  freeQuota Int      @map("free_quota") @default(30000) // 注册一次性赠送的初始额度（展示用，非重置基准）
+  tier      String   @default("c") @db.VarChar(8) // 档位：c=求职者，b=招聘方；展示/审计用
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("token_balances")
+}
+
+// 流水账（所有变动留痕，支持额度调节审计）
+model TokenTransaction {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String      @map("user_id") @db.Uuid
+  delta        Int // 负=消费，正=发放/扣减
+  kind         TokenTxKind
+  refType      String? @map("ref_type") @db.VarChar(32) // ai_run | admin | system
+  refId        String? @map("ref_id") @db.Uuid
+  balanceAfter Int @map("balance_after") // 变动后余额（快照）
+  note         String? @db.VarChar(255)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("token_transactions")
+}
+
+// 模型价格表（可后台编辑）。inPer1k/outPer1k 单位：¥ / 1K token
+model TokenPrice {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  model     String   @unique @db.VarChar(64) // 如 deepseek-chat / gpt-4.1-mini / text-embedding-3-small
+  label     String   @db.VarChar(64)
+  inPer1k   Decimal  @map("in_per_1k") @db.Decimal(10, 6)
+  outPer1k  Decimal  @map("out_per_1k") @db.Decimal(10, 6)
+  currency  String   @default("CNY") @db.VarChar(8)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("token_prices")
 }
 
 // ============ 管理后台审计 ============
@@ -778,8 +1101,8 @@ model AdminAuditLog {
   action     AdminAction
   targetType String      @map("target_type") @db.VarChar(32) // "user" | "discovered_job" | ...
   targetId   String?     @map("target_id") @db.Uuid
-  before     Json?       // 变更前快照（脱敏）
-  after      Json?       // 变更后快照（脱敏）
+  before     Json? // 变更前快照（脱敏）
+  after      Json? // 变更后快照（脱敏）
   reason     String?     @db.VarChar(500)
   ip         String?     @db.VarChar(64)
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz()
@@ -814,11 +1137,11 @@ model LoginLog {
 
 enum ApplicationStage {
   considering // 想投
-  applied     // 已投递
-  screening   // 筛选中
-  interview   // 面试中
-  offer       // Offer
-  rejected    // 已结束/被拒
+  applied // 已投递
+  screening // 筛选中
+  interview // 面试中
+  offer // Offer
+  rejected // 已结束/被拒
 
   @@map("application_stage")
 }
@@ -830,7 +1153,7 @@ model Application {
   userId          String           @map("user_id") @db.Uuid
   discoveredJobId String?          @map("discovered_job_id") @db.Uuid // 来源发现岗位（去重用），无关系约束
   jdId            String?          @map("jd_id") @db.Uuid
-  resumeId        String?          @map("resume_id") @db.Uuid          // 本次投递用的简历
+  resumeId        String?          @map("resume_id") @db.Uuid // 本次投递用的简历
   title           String           @db.VarChar(200)
   company         String?          @db.VarChar(128)
   location        String?          @db.VarChar(128)
@@ -898,4 +1221,23 @@ model AlertConfig {
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@map("alert_configs")
+}
+
+// C 端月卡 / 季卡购买记录（Stripe Checkout 一次性付款，按天数发放，不自动续费）。
+// stripe_session_id 唯一：同一笔付款的 webhook 重复投递只发放一次。
+model PassPurchase {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  plan            String   @db.VarChar(16) // month | quarter
+  days            Int
+  amount          Int // Stripe 最小货币单位（CNY 为分、JPY 为円、USD 为美分）
+  currency        String   @db.VarChar(8)
+  stripeSessionId String   @unique @map("stripe_session_id") @db.VarChar(255)
+  passUntil       DateTime @map("pass_until") @db.Timestamptz() // 本次发放后的有效期
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("pass_purchases")
 }

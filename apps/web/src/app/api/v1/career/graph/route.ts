@@ -52,7 +52,10 @@ export const GET = handler(async () => {
 
   // 去重（同一对节点可能既有 HAS_SKILL 又有 EVIDENCED_BY）
   const seen = new Set<string>();
+  // 只保留两端节点都存在的边（经历软删后，挂在它下面的项目边会指向不存在的节点）
+  const nodeIds = new Set(nodes.map((n) => n.id));
   const uniqueEdges = edges.filter((e) => {
+    if (!nodeIds.has(e.from) || !nodeIds.has(e.to)) return false;
     const key = `${e.from}->${e.to}`;
     if (seen.has(key)) return false;
     seen.add(key);

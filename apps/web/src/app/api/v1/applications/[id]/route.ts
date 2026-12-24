@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { prisma } from "@careeros/db";
+import { prisma, Prisma } from "@careeros/db";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 
 const STAGES = ["considering", "applied", "screening", "interview", "offer", "rejected"] as const;
 
@@ -14,14 +15,25 @@ export const GET = handler(async (_req, ctx) => {
   const { userId } = await requireUser();
   const { id } = await ctx.params;
   await owned(userId, id);
-  const data = await prisma.application.findUnique({
+  const app = await prisma.application.findUnique({
     where: { id },
     include: {
       resume: { select: { id: true, title: true } },
       events: { orderBy: { createdAt: "desc" } },
     },
   });
-  return ok({ data });
+  if (!app) throw new ApiError(404, "not_found", "申请不存在");
+
+  // 如果来自发现岗位，把完整 JD（snippet/raw）一起返回，供详情页展示
+  let discoveredJob: { snippet: string | null; raw: Prisma.JsonValue | null; source: string } | null = null;
+  if (app.discoveredJobId) {
+    discoveredJob = await prisma.discoveredJob.findFirst({
+      where: { id: app.discoveredJobId, userId },
+      select: { snippet: true, raw: true, source: true },
+    });
+  }
+
+  return ok({ data: { ...app, discoveredJob } });
 });
 
 const patchInput = z.object({
@@ -38,6 +50,7 @@ export const PATCH = handler(async (req, ctx) => {
   const { id } = await ctx.params;
   const before = await owned(userId, id);
   const input = await parseBody(req, patchInput);
+  await assertOwned("resume", userId, input.resumeId);
 
   const stageChanged = input.stage !== undefined && input.stage !== before.stage;
 

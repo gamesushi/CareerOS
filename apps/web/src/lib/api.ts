@@ -1,18 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@careeros/db";
+import { ApiError } from "@/lib/errors";
 import { getSession } from "@/lib/auth";
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message);
-  }
-}
+// ApiError 定义在 lib/errors.ts（不依赖 next-auth），此处再导出保持既有 import 路径不变。
+export { ApiError } from "@/lib/errors";
 
 /** 取当前登录用户 id，未登录抛 401。所有业务查询必须带上返回的 userId 做行级隔离。 */
 export async function requireUser(): Promise<{ userId: string; role: string }> {
@@ -62,6 +55,26 @@ export async function requireAdmin(): Promise<{ userId: string }> {
   const { userId } = await requireUser();
   if (!(await isActiveAdmin(userId))) throw new ApiError(403, "forbidden", "需要管理员权限");
   return { userId };
+}
+
+/**
+ * 通用角色门禁：角色一律以 DB 为准，不信任 JWT 里的 session.role。
+ * 原因同 isActiveAdmin —— auth.ts 的 jwt callback 只在登录那一刻写入 role，
+ * 之后永不刷新；用户在设置页自助切换「招聘者」后若读 session 会拿到过期值。
+ */
+export async function requireRole(
+  roles: readonly string[],
+  message = "无权限",
+): Promise<{ userId: string; role: string }> {
+  const { userId } = await requireUser();
+  const u = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true, deletedAt: true },
+  });
+  if (!u || u.deletedAt || !roles.includes(u.role)) {
+    throw new ApiError(403, "forbidden", message);
+  }
+  return { userId, role: u.role };
 }
 
 export async function parseBody<T extends z.ZodTypeAny>(req: Request, schema: T): Promise<z.infer<T>> {

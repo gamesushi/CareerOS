@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/client";
 import {
-  WATCH_SOURCES, JOB_CATEGORIES, JOB_ROLES, REGIONS, JOB_LANGUAGES, EXPERIENCE_LEVELS,
+  WATCH_SOURCES, SELECTABLE_WATCH_SOURCES, JOB_CATEGORIES, JOB_ROLES, REGIONS, JOB_LANGUAGES, EXPERIENCE_LEVELS,
   SOURCE_REGIONS, SOURCE_INDUSTRIES,
 } from "@careeros/shared";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -24,7 +25,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { ExternalLink, Play, Plus, Radar, Trash2, Loader2, ChevronDown, Upload } from "lucide-react";
-import { useT } from "@/lib/i18n/provider";
+import { useT, useLocale } from "@/lib/i18n/provider";
+import { dateLocaleFor } from "@/lib/i18n/config";
 
 type Watch = {
   id: string; name: string; keywords: string[]; sources: string[]; locations: string[];
@@ -32,6 +34,7 @@ type Watch = {
   matchLanguages?: string[]; matchExperience?: string[];
   intervalMinutes: number; enabled: boolean; lastRunAt?: string | null; lastError?: string | null;
   newJobCount: number;
+  lastResult?: string | null;
 };
 
 type Job = {
@@ -80,9 +83,14 @@ const EMPTY_FORM = {
 const CATEGORY_FILTER_KEY = "careeros.categoryFilter";
 const ROLE_FILTER_KEY = "careeros.roleFilter";
 
+// 取当前时间（放在组件外，避免 react-hooks/purity 误报）
+const nowMs = () => Date.now();
+
 export default function MonitorPage() {
   const router = useRouter();
   const t = useT();
+  const locale = useLocale();
+  const dl = dateLocaleFor(locale);
   const [watches, setWatches] = useState<Watch[] | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [cal, setCal] = useState<{ strong: number; moderate: number; weak: number; unscored: number; scored: number; verdict: string } | null>(null);
@@ -110,6 +118,9 @@ export default function MonitorPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [running, setRunning] = useState<string | null>(null);
+  const [runElapsed, setRunElapsed] = useState(0);
+  const runStartRef = useRef<number | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [rolesOpen, setRolesOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -136,7 +147,7 @@ export default function MonitorPage() {
   const syncSourcesWithFilters = (base: typeof EMPTY_FORM, patch: Partial<typeof EMPTY_FORM>) => {
     const next = { ...base, ...patch };
     const visible = filterSources(
-      WATCH_SOURCES.map((s) => s.id),
+      SELECTABLE_WATCH_SOURCES.map((s) => s.id),
       next.sourceRegions,
       next.sourceIndustries,
     );
@@ -235,15 +246,84 @@ export default function MonitorPage() {
     }
   }
 
-  async function runNow(id: string) {
-    setRunning(id);
-    const res = await api(`/watches/${id}/run`, { method: "POST" });
-    if (res) {
-      toast.success(t("monitor.fetchTriggered"));
-      setTimeout(() => { void load(); setRunning(null); }, 5000);
-    } else {
-      setRunning(null);
+  // 抓取进行时每秒更新一次已用时间，驱动进度条
+  useEffect(() => {
+    if (running === null) return;
+    const id = setInterval(() => {
+      if (runStartRef.current != null) setRunElapsed(nowMs() - runStartRef.current);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [running]);
+
+  // 离开页面时停止轮询
+  useEffect(() => () => {
+    if (pollRef.current) clearInterval(pollRef.current);
+  }, []);
+
+  function stopRun() {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = null;
+    runStartRef.current = null;
+    setRunning(null);
+    setRunElapsed(0);
+  }
+
+  async function runNow(w: Watch) {
+    const baseline = w.lastRunAt ?? null;
+    setRunning(w.id);
+    runStartRef.current = nowMs();
+    setRunElapsed(0);
+    let res: unknown = null;
+    try {
+      res = await api(`/watches/${w.id}/run`, { method: "POST" });
+    } catch {
+      res = null;
     }
+    if (!res) {
+      stopRun();
+      return;
+    }
+    toast.success(t("monitor.fetchTriggered"));
+    const startedAt = nowMs();
+    pollRef.current = setInterval(async () => {
+      try {
+        const wres = await api<{ data: Watch[] }>("/watches", { silent: true });
+        if (!wres) return;
+        const u = wres.data.find((x) => x.id === w.id);
+        const done =
+          !!u &&
+          (baseline == null
+            ? !!u.lastRunAt
+            : !!u.lastRunAt && new Date(u.lastRunAt).getTime() > new Date(baseline).getTime());
+        const timedOut = nowMs() - startedAt > 180_000;
+        if (!done && !timedOut) return;
+        stopRun();
+        void load();
+        if (!done) {
+          // 超时：后台任务可能还在排队或 worker 未运行，不能报“完成”
+          toast.warning(t("monitor.fetchTimeout"));
+          return;
+        }
+        if (u?.lastResult) {
+          try {
+            const r = JSON.parse(u.lastResult);
+            toast.success(
+              t("monitor.fetchDone", {
+                created: r.created ?? 0,
+                updated: r.updated ?? 0,
+                found: r.found ?? 0,
+              }),
+            );
+            return;
+          } catch {
+            /* 解析失败则走兜底提示 */
+          }
+        }
+        toast.success(t("monitor.fetchDoneSimple"));
+      } catch {
+        /* 轮询瞬时失败忽略，下次继续 */
+      }
+    }, 3000);
   }
 
   async function toggleWatch(w: Watch) {
@@ -252,6 +332,8 @@ export default function MonitorPage() {
   }
 
   async function removeWatch(id: string) {
+    // 删除监测会连带删除它抓到的岗位
+    if (!confirm(t("monitor.deleteWatchConfirm"))) return;
     const res = await api(`/watches/${id}`, { method: "DELETE" });
     if (res) { toast.success(t("common.deleted")); void load(); }
   }
@@ -362,7 +444,7 @@ export default function MonitorPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {filterSources(
-                    WATCH_SOURCES.map((s) => s.id),
+                    SELECTABLE_WATCH_SOURCES.map((s) => s.id),
                     form.sourceRegions,
                     form.sourceIndustries,
                   ).map((id) => {
@@ -557,36 +639,63 @@ export default function MonitorPage() {
         </CardContent></Card>
       ) : (
         <div className="space-y-2">
-          {watches.map((w) => (
+          {watches.map((w) => {
+            const elapsed = running === w.id ? runElapsed : 0;
+            const pct = Math.min(90, Math.round((elapsed / 90_000) * 90));
+            return (
             <Card key={w.id}>
-              <CardContent className="flex items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium">{w.name}</p>
-                    {w.newJobCount > 0 && <Badge>{t("monitor.newBadge", { count: w.newJobCount })}</Badge>}
-                    {w.lastError && <Badge variant="destructive" title={w.lastError}>{t("monitor.fetchError")}</Badge>}
+              <CardContent className="space-y-2 py-3">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium">{w.name}</p>
+                      {w.newJobCount > 0 && <Badge>{t("monitor.newBadge", { count: w.newJobCount })}</Badge>}
+                      {w.lastError && <Badge variant="destructive" title={w.lastError}>{t("monitor.fetchError")}</Badge>}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {w.keywords.join(" / ")} · {w.sources.map((s) => SOURCE_LABEL[s] ?? s).join("、")}
+                      {w.locations.length > 0 && ` · ${w.locations.join("/")}`}
+                      {(w.matchRoles?.length ?? 0) > 0 && ` · ${w.matchRoles!.map((r) => t(`role.${r}`)).join("/")}`}
+                      {(w.matchRegions?.length ?? 0) > 0 && ` · ${w.matchRegions!.map((r) => (PRESET_REGION_IDS.has(r) ? t(`region.${r}`) : r)).join("/")}`}
+                      {(w.matchLanguages?.length ?? 0) > 0 && ` · ${w.matchLanguages!.map((l) => t(`lang.${l}`)).join("/")}`}
+                      {(w.matchExperience?.length ?? 0) > 0 && ` · ${w.matchExperience!.map((x) => t(`exp.${x}`)).join("/")}`}
+                      {` · ${w.intervalMinutes >= 60 ? t("monitor.everyHours", { hours: w.intervalMinutes / 60 }) : t("monitor.everyMinutes", { minutes: w.intervalMinutes })}`}
+                      {w.lastRunAt && ` · ${t("monitor.lastRun", { time: new Date(w.lastRunAt).toLocaleString(dl) })}`}
+                    </p>
+                    {w.lastResult && (() => {
+                      try {
+                        const r = JSON.parse(w.lastResult);
+                        return (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {t("monitor.lastResult", { created: r.created, updated: r.updated, closed: r.closed, deleted: r.deleted })}
+                          </p>
+                        );
+                      } catch {
+                        return null;
+                      }
+                    })()}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {w.keywords.join(" / ")} · {w.sources.map((s) => SOURCE_LABEL[s] ?? s).join("、")}
-                    {w.locations.length > 0 && ` · ${w.locations.join("/")}`}
-                    {(w.matchRoles?.length ?? 0) > 0 && ` · ${w.matchRoles!.map((r) => t(`role.${r}`)).join("/")}`}
-                    {(w.matchRegions?.length ?? 0) > 0 && ` · ${w.matchRegions!.map((r) => (PRESET_REGION_IDS.has(r) ? t(`region.${r}`) : r)).join("/")}`}
-                    {(w.matchLanguages?.length ?? 0) > 0 && ` · ${w.matchLanguages!.map((l) => t(`lang.${l}`)).join("/")}`}
-                    {(w.matchExperience?.length ?? 0) > 0 && ` · ${w.matchExperience!.map((x) => t(`exp.${x}`)).join("/")}`}
-                    {` · ${w.intervalMinutes >= 60 ? t("monitor.everyHours", { hours: w.intervalMinutes / 60 }) : t("monitor.everyMinutes", { minutes: w.intervalMinutes })}`}
-                    {w.lastRunAt && ` · ${t("monitor.lastRun", { time: new Date(w.lastRunAt).toLocaleString("zh-CN") })}`}
-                  </p>
+                  <Button variant="ghost" size="icon" className="size-8" title={t("monitor.runNow")} disabled={running !== null} onClick={() => runNow(w)}>
+                    {running === w.id ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                  </Button>
+                  <Switch checked={w.enabled} onCheckedChange={() => toggleWatch(w)} />
+                  <Button variant="ghost" size="icon" className="size-8" onClick={() => removeWatch(w.id)}>
+                    <Trash2 className="size-4" />
+                  </Button>
                 </div>
-                <Button variant="ghost" size="icon" className="size-8" title={t("monitor.runNow")} disabled={running === w.id} onClick={() => runNow(w.id)}>
-                  {running === w.id ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-                </Button>
-                <Switch checked={w.enabled} onCheckedChange={() => toggleWatch(w)} />
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => removeWatch(w.id)}>
-                  <Trash2 className="size-4" />
-                </Button>
+                {running === w.id && (
+                  <div className="space-y-1">
+                    <Progress value={pct} className="h-1.5" />
+                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Loader2 className="size-3 animate-spin" />
+                      {t("monitor.fetchingHint")}（已等待 {Math.max(0, Math.round(elapsed / 1000))} 秒）
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -712,7 +821,7 @@ export default function MonitorPage() {
                     <p className="text-xs text-muted-foreground">
                       {[j.company, j.location, j.salary].filter(Boolean).join(" · ")}
                       {` · ${SOURCE_LABEL[j.source] ?? j.source} · ${j.watch.name}`}
-                      {j.publishedAt && ` · ${new Date(j.publishedAt).toLocaleDateString("zh-CN")}`}
+                      {j.publishedAt && ` · ${new Date(j.publishedAt).toLocaleDateString(dl)}`}
                     </p>
                     {j.snippet && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{j.snippet}</p>}
                     {j.matchReasons && j.matchReasons.length > 0 && (

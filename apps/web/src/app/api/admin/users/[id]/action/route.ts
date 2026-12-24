@@ -4,7 +4,7 @@ import { handler, ok, parseBody, requireAdmin, ApiError } from "@/lib/api";
 import { logAdminAction } from "@/lib/admin/audit";
 
 const actionInput = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("set_role"), role: z.enum(["guest", "user", "recruiter", "admin", "enterprise"]), reason: z.string().max(500).optional() }),
+  z.object({ action: z.literal("set_role"), role: z.enum(["guest", "user", "admin"]), reason: z.string().max(500).optional() }),
   z.object({ action: z.literal("soft_delete"), reason: z.string().max(500).optional() }),
   z.object({ action: z.literal("restore"), reason: z.string().max(500).optional() }),
   z.object({ action: z.literal("ban"), reason: z.string().max(500).optional() }),

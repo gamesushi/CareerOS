@@ -37,7 +37,8 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
     },
   }, th);
 
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  // 普通渲染函数（非组件），避免 react-hooks/static-components 报错
+  const section = (title: string, children: React.ReactNode) => (
     <View style={s.section}>
       <Text style={s.sectionTitle}>{title}</Text>
       {children}
@@ -45,7 +46,7 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
   );
 
   return (
-    <Document title={`${b.name} - Resume`} producer="CareerOS" creator="CareerOS">
+    <Document title={`${b.name} - Resume`} producer="uCareerOS" creator="uCareerOS">
       <Page size={th.paper} style={s.page}>
         <Text style={s.name}>{b.name}</Text>
         {b.label ? <Text style={s.label}>{b.label}</Text> : null}
@@ -53,7 +54,7 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
         {b.summary ? <Text style={s.summary}>{b.summary}</Text> : null}
 
         {resume.work.length > 0 && (
-          <Section title={t.work}>
+          section(t.work, <>
             {resume.work.map((w, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -64,11 +65,11 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 <Bullets items={w.highlights} />
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.projects.length > 0 && (
-          <Section title={t.projects}>
+          section(t.projects, <>
             {resume.projects.map((p, i) => (
               <View key={i} style={s.entry} wrap={false}>
                 <View style={s.entryHead}>
@@ -80,29 +81,29 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 {p.keywords.length ? <Text style={{ ...s.entryMeta, marginTop: 2 }}>{p.keywords.join(" · ")}</Text> : null}
               </View>
             ))}
-          </Section>
+          </>)
         )}
 
         {resume.skills.length > 0 && (
-          <Section title={t.skills}>
+          section(t.skills, <>
             <View style={s.skillRow}>
               {resume.skills.map((sk, i) => (
                 <Text key={i} style={s.skillChip}>
-                  {sk.name}{sk.level && sk.level !== "0" ? `（${sk.level}）` : ""}
+                  {sk.name}
                 </Text>
               ))}
             </View>
-          </Section>
+          </>)
         )}
 
         {resume.awards.length > 0 && (
-          <Section title={t.awards}>
+          section(t.awards, <>
             <Bullets items={resume.awards.map((a) => `${a.title}${a.date ? `（${a.date}）` : ""}`)} />
-          </Section>
+          </>)
         )}
 
         {resume.education.length > 0 && (
-          <Section title={t.education}>
+          section(t.education, <>
             {resume.education.map((e, i) => (
               <View key={i} style={s.entry}>
                 <View style={s.entryHead}>
@@ -114,7 +115,7 @@ export function ClassicTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
                 </Text>
               </View>
             ))}
-          </Section>
+          </>)
         )}
       </Page>
     </Document>

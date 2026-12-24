@@ -1,6 +1,7 @@
 import { prisma } from "@careeros/db";
 import { achievementInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 import { toDate } from "@/lib/api";
 
 export const GET = handler(async () => {
@@ -19,6 +20,8 @@ export const GET = handler(async () => {
 export const POST = handler(async (req) => {
   const { userId } = await requireUser();
   const input = await parseBody(req, achievementInput);
+  await assertOwned("experience", userId, input.experienceId);
+  await assertOwned("project", userId, input.projectId);
   const created = await prisma.achievement.create({
     data: {
       userId,

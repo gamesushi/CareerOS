@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileUp, Loader2, RotateCcw, Trash2 } from "lucide-react";
-import { useT } from "@/lib/i18n/provider";
+import { useT, useLocale } from "@/lib/i18n/provider";
+import { dateLocaleFor } from "@/lib/i18n/config";
 
 type ImportRow = {
   id: string;
@@ -17,7 +18,14 @@ type ImportRow = {
   status: "pending" | "parsing" | "extracting" | "review" | "applied" | "failed";
   error?: string | null;
   createdAt: string;
+  updatedAt?: string;
 };
+
+// 进行中却超过 10 分钟没有更新：多半是后台任务丢了，允许用户重试
+const STUCK_MS = 10 * 60 * 1000;
+function isStuck(item: ImportRow, now: number) {
+  return RUNNING.has(item.status) && !!item.updatedAt && now - new Date(item.updatedAt).getTime() > STUCK_MS;
+}
 
 const STATUS_META: Record<ImportRow["status"], { variant: "default" | "secondary" | "destructive" | "outline" }> = {
   pending: { variant: "outline" },
@@ -33,6 +41,8 @@ const RUNNING = new Set(["pending", "parsing", "extracting"]);
 export default function ImportsPage() {
   const router = useRouter();
   const t = useT();
+  const locale = useLocale();
+  const dl = dateLocaleFor(locale);
   const [items, setItems] = useState<ImportRow[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -61,21 +71,29 @@ export default function ImportsPage() {
 
   async function upload(file: File) {
     setUploading(true);
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch("/api/v1/imports/resume", { method: "POST", body: form });
-    setUploading(false);
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      toast.error(body?.error?.message ?? t("imports.uploadFailed", { status: res.status }));
-      return;
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/v1/imports/resume", { method: "POST", body: form });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        toast.error(body?.error?.message ?? t("imports.uploadFailed", { status: res.status }));
+        void load();
+        return;
+      }
+      const { importId } = await res.json();
+      toast.success(t("imports.parsingStarted"));
+      router.push(`/imports/${importId}/review`);
+    } catch {
+      // 网络断开等：旧实现这里会抛出，上传按钮永久禁用
+      toast.error(t("imports.uploadFailed", { status: "network" }));
+    } finally {
+      setUploading(false);
     }
-    const { importId } = await res.json();
-    toast.success(t("imports.parsingStarted"));
-    router.push(`/imports/${importId}/review`);
   }
 
   async function remove(id: string) {
+    if (!confirm(t("imports.deleteConfirm"))) return;
     const res = await api(`/imports/${id}`, { method: "DELETE" });
     if (res) {
       toast.success(t("common.deleted"));
@@ -90,6 +108,9 @@ export default function ImportsPage() {
       void load();
     }
   }
+
+  // eslint-disable-next-line react-hooks/purity -- 仅用于判断“卡住”的粗略时间，随轮询刷新
+  const nowTs = Date.now();
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -150,7 +171,7 @@ export default function ImportsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{item.fileName}</p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString("zh-CN")}
+                    {new Date(item.createdAt).toLocaleString(dl)}
                     {item.error && <span className="text-destructive"> · {item.error}</span>}
                   </p>
                 </div>
@@ -159,7 +180,7 @@ export default function ImportsPage() {
                 {item.status === "review" && (
                   <Button size="sm" variant="outline">{t("imports.goReview")}</Button>
                 )}
-                {item.status === "failed" && (
+                {(item.status === "failed" || isStuck(item, nowTs)) && (
                   <Button
                     size="sm"
                     variant="outline"

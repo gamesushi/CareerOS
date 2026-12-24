@@ -44,8 +44,15 @@ export const resumeProject = z.object({
 
 export const resumeSkill = z.object({
   name: z.string().max(80),
-  level: z.string().max(32).optional(), // 展示用文字（熟练/精通）
-  keywords: z.array(z.string().max(80)).default([]),
+  // 模型偶发把熟练度写成数字（受事实包「熟练度80」影响），按 mock 约定归一成中文文字
+  level: z
+    .union([z.string(), z.number()])
+    .nullable()
+    .transform((v) =>
+      v == null ? undefined : typeof v === "number" ? (v >= 80 ? "精通" : v >= 60 ? "熟练" : "掌握") : v,
+    )
+    .optional(),
+  keywords: z.array(z.union([z.string(), z.number()]).transform(String)).default([]),
 });
 
 export const resumeEducation = z.object({
@@ -99,6 +106,17 @@ export const jsonResume = z.object({
       honninKibou: z.string().max(500).optional(), // 本人希望記入欄
     })
     .optional(),
+  // 段可见性开关：用户在编辑器逐段控制是否出现在导出/预览的 PDF 中。
+  // 缺省（字段不存在或 true）= 显示；false = 隐藏。隐藏仅影响渲染，不删除数据。
+  "x-sections": z
+    .object({
+      work: z.boolean().optional(),
+      projects: z.boolean().optional(),
+      skills: z.boolean().optional(),
+      education: z.boolean().optional(),
+      awards: z.boolean().optional(),
+    })
+    .optional(),
   // 程序化/种子数据透传的扩展字段（非 JSON Resume 标准键，以 x- 命名空间保留）
   "x-meta": z
     .object({
@@ -109,9 +127,34 @@ export const jsonResume = z.object({
 
 export type JsonResume = z.infer<typeof jsonResume>;
 
+/**
+ * 估算简历页数（启发式，非精确排版）：用于编辑器中「超过两页」预警。
+ * 仅按文本体量粗算，CV 不限制页数由调用方判断。
+ */
+export function estimateResumePages(r: JsonResume): number {
+  const bulletLines = (s: string) => Math.max(1, Math.ceil(s.length / 95));
+  let lines = 3; // 头部 + 联系方式
+  if (r.basics?.summary) lines += Math.ceil(r.basics.summary.length / 110) + 1;
+  for (const w of r.work ?? []) {
+    lines += 2;
+    lines += w.summary ? bulletLines(w.summary) : 0;
+    lines += (w.highlights ?? []).reduce((a, h) => a + bulletLines(h), 0);
+  }
+  for (const p of r.projects ?? []) {
+    lines += 2;
+    lines += p.description ? bulletLines(p.description) : 0;
+    lines += (p.highlights ?? []).reduce((a, h) => a + bulletLines(h), 0);
+  }
+  lines += (r.education ?? []).length * 2;
+  lines += Math.ceil((r.skills ?? []).length / 5); // 约 5 个/行
+  lines += (r.awards ?? []).length;
+  const LINES_PER_PAGE = 46; // 紧凑 A4 单页约 46 行（9~10pt）
+  return Math.max(1, Math.ceil(lines / LINES_PER_PAGE));
+}
+
 export const resumeGenerateInput = z.object({
   jdId: z.string().uuid().nullable().optional(),
-  resumeType: z.enum(["zh", "en", "ja_shokumu", "ja_rirekisho"]).default("zh"),
+  resumeType: z.enum(["zh", "en", "ja_shokumu", "ja_rirekisho", "cv"]).default("zh"),
   templateId: z.string().max(64).default("classic"),
   emphasis: z.array(z.string().max(64)).default([]), // 用户希望突出的方向
 });

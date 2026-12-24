@@ -23,13 +23,13 @@ function resolveProvider(): ProviderConfig | { name: "mock" } {
     name: "deepseek",
     baseUrl: "https://api.deepseek.com/v1",
     apiKey: process.env.DEEPSEEK_API_KEY ?? "",
-    model: process.env.DEEPSEEK_MODEL ?? "deepseek-chat",
+    model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
   };
   const openai: ProviderConfig = {
     name: "openai",
-    baseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
+    baseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
     apiKey: process.env.OPENAI_API_KEY ?? "",
-    model: process.env.OPENAI_MODEL ?? "gpt-4.1-mini",
+    model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
   };
   if (forced === "mock") return { name: "mock" };
   if (forced === "deepseek") return deepseek;
@@ -134,7 +134,9 @@ function mockChat(opts: ChatOptions): ChatResult {
     const skills = [...new Set([...zhSkills, ...enSkills])].slice(0, 8);
     // 经验要求：任职要求段落中含"经验"的行
     const expLines = text.split("\n").filter((l) => l.includes("经验")).map((l) => l.replace(/^[-•\s]+/, "").trim());
+    const mockLang = /[A-Za-z]/.test(text) && (text.match(/[一-鿿]/g)?.length ?? 0) < 8 ? "en" : "zh";
     result = {
+      lang: mockLang,
       company: text.match(/【(.{2,30}?)】/)?.[1] ?? null,
       title: null,
       skills: skills.map((name, i) => ({ name, required: i < 4, weight: i < 4 ? 4 : 2 })),

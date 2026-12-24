@@ -1,13 +1,17 @@
 import { Worker, Queue } from "bullmq";
+import { type ResumeType } from "@careeros/db";
 import { handleResumeParseJob } from "./jobs/resumeParse";
 import { handleJdParseJob } from "./jobs/jdParse";
 import { handleJobMatchJob } from "./jobs/jobMatch";
 import { handleWorklogSummarizeJob } from "./jobs/worklogSummarize";
 import { handleProfileGenerateJob } from "./jobs/profileGenerate";
 import { handleResumeGenerateJob } from "./jobs/resumeGenerate";
+import { handleResumeDeriveJob } from "./jobs/resumeDerive";
 import { handleWatchPollJob } from "./jobs/watchPoll";
 import { handleCostAlertJob } from "./jobs/costAlertCheck";
 import { handleScoreDiscoveredJob } from "./jobs/scoreDiscovered";
+import { handleFetchWorkdayJob } from "./jobs/fetchWorkdayJob";
+import { handleWeeklyDigestJob } from "./jobs/weeklyDigest";
 
 // AI 任务 worker：队列拓扑见 docs/design/04-ai-workflows.md §5
 // 并发 2、超时由各步骤自身控制（docreader 120s、LLM 110s）
@@ -23,7 +27,7 @@ const connection = {
 export const AI_QUEUE = "ai";
 export const WATCH_QUEUE = "watch";
 
-type AiJobName = "resume_parse" | "jd_parse" | "resume_generate" | "profile_generate" | "worklog_summarize" | "job_match" | "score_discovered";
+type AiJobName = "resume_parse" | "jd_parse" | "resume_generate" | "resume_derive" | "profile_generate" | "worklog_summarize" | "job_match" | "score_discovered" | "fetch_workday_job";
 
 const worker = new Worker(
   AI_QUEUE,
@@ -41,8 +45,12 @@ const worker = new Worker(
         return handleProfileGenerateJob(job.data.userId as string);
       case "resume_generate":
         return handleResumeGenerateJob(job.data.resumeId as string);
+      case "resume_derive":
+        return handleResumeDeriveJob(job.data.resumeId as string, job.data.sourceResumeId as string, job.data.targetType as ResumeType);
       case "score_discovered":
         return handleScoreDiscoveredJob(job.data.userId as string);
+      case "fetch_workday_job":
+        return handleFetchWorkdayJob(job.data.url as string, job.data.userId as string | undefined);
       default:
         throw new Error(`unknown job: ${job.name}`);
     }
@@ -57,14 +65,18 @@ const watchWorker = new Worker(
   WATCH_QUEUE,
   async (job) => {
     if (job.name === "cost_alert_check") return handleCostAlertJob();
+    if (job.name === "weekly_digest") return handleWeeklyDigestJob();
     return handleWatchPollJob(job.data?.watchId as string | undefined);
   },
   { connection, concurrency: 1 },
 );
 
 watchWorker.on("completed", (job, result) => {
-  const r = result as { scanned: number; found: number };
-  if (r.scanned > 0) console.log(`[watch] ${job.name}#${job.id} scanned=${r.scanned} found=${r.found}`);
+  const r = result as { scanned: number; found: number; created: number; updated: number; closed: number; deleted: number };
+  if (r.scanned > 0)
+    console.log(
+      `[watch] ${job.name}#${job.id} scanned=${r.scanned} found=${r.found} created=${r.created} updated=${r.updated} closed=${r.closed} deleted=${r.deleted}`,
+    );
 });
 watchWorker.on("failed", (job, err) => console.error(`[watch] failed ${job?.name}#${job?.id}: ${err.message}`));
 
@@ -78,5 +90,10 @@ void watchQueue
 void watchQueue
   .upsertJobScheduler("cost-alert-scheduler", { every: 60 * 60_000 }, { name: "cost_alert_check", data: {} })
   .then(() => console.log("[alert] cost-alert scheduler armed (hourly)"));
+
+// 每周岗位提醒：每周一 01:00 UTC（北京 9 点、东京 10 点）
+void watchQueue
+  .upsertJobScheduler("weekly-digest-scheduler", { pattern: "0 1 * * 1" }, { name: "weekly_digest", data: {} })
+  .then(() => console.log("[digest] weekly-digest scheduler armed (Mon 01:00 UTC)"));
 
 console.log(`[worker] listening on queues "${AI_QUEUE}", "${WATCH_QUEUE}" (redis ${redisUrl.host})`);

@@ -53,11 +53,10 @@ export function SidebarTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
     return Math.min(n, 100);
   };
 
-  const Timeline = ({
-    entries,
-  }: {
-    entries: { title: string; meta: string; sub?: string; highlights: string[]; tail?: string }[];
-  }) => (
+  // 普通渲染函数（非组件），避免 react-hooks/static-components 报错
+  const timeline = (
+    entries: { title: string; meta: string; sub?: string; highlights: string[]; tail?: string }[],
+  ) => (
     <>
       {entries.map((e, i) => (
         <View key={i} style={s.tlItem} wrap={false}>
@@ -85,7 +84,7 @@ export function SidebarTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
   );
 
   return (
-    <Document title={`${b.name} - Resume`} producer="CareerOS" creator="CareerOS">
+    <Document title={`${b.name} - Resume`} producer="uCareerOS" creator="uCareerOS">
       <Page size={th.paper} style={s.page}>
         <View style={s.header}>
           <Text style={s.name}>{b.name}</Text>
@@ -162,29 +161,25 @@ export function SidebarTemplate({ resume, lang = "zh", accent = DEFAULT_ACCENT }
             {resume.work.length > 0 && (
               <>
                 <Text style={{ ...s.sectionTitle, marginTop: b.summary ? 10 : 0 }}>{t.work}</Text>
-                <Timeline
-                  entries={resume.work.map((w) => ({
+                {timeline(resume.work.map((w) => ({
                     title: `${w.name}${w.position ? `｜${w.position}` : ""}`,
                     meta: range(w.startDate, w.endDate),
                     sub: w.summary,
                     highlights: w.highlights,
-                  }))}
-                />
+                  })))}
               </>
             )}
 
             {resume.projects.length > 0 && (
               <>
                 <Text style={s.sectionTitle}>{t.projects}</Text>
-                <Timeline
-                  entries={resume.projects.map((p) => ({
+                {timeline(resume.projects.map((p) => ({
                     title: `${p.name}${p.roles.length ? `｜${p.roles.join("、")}` : ""}`,
                     meta: range(p.startDate, p.endDate),
                     sub: p.description,
                     highlights: p.highlights,
                     tail: p.keywords.length ? p.keywords.join(" · ") : undefined,
-                  }))}
-                />
+                  })))}
               </>
             )}
           </View>

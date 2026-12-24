@@ -41,8 +41,10 @@ export async function scoreDiscoveredJobs(userId: string, limit = 80): Promise<n
   if (jobs.length === 0) return 0;
 
   const added = await ensureEntityEmbeddings(userId);
-  // 用户尚无任何可嵌入实体（空档案）时，全部记 0 分，避免每次重复计算。
+  // 用户档案为空时没法打分：保持未评分（null），页面提示“完善档案后评分”。
+  // 旧实现写成 0 分，之后补全档案也不会重算，校准顾问还会误判“条件太严”。
   const hasEntities = added > 0 || (await prisma.embedding.count({ where: { userId } })) > 0;
+  if (!hasEntities) return 0;
 
   const texts = jobs.map((j) => [j.title, j.company, j.location, j.snippet].filter(Boolean).join("\n"));
   const vectors = hasEntities ? await embedTexts(texts) : [];
@@ -73,7 +75,18 @@ export async function scoreDiscoveredJobs(userId: string, limit = 80): Promise<n
 }
 
 export async function handleScoreDiscoveredJob(userId: string): Promise<{ scanned: number; found: number }> {
-  const n = await scoreDiscoveredJobs(userId);
+  // 旧版本在档案为空时写入的 0 分（无理由）重置为未评分，让它们这次能被重新打分
+  await prisma.discoveredJob.updateMany({
+    where: { userId, matchScore: 0, takenDownAt: null },
+    data: { matchScore: null },
+  });
+  // 分批打完（旧实现一次只打 80 条，其余要用户反复点）；单次最多 1000 条防止跑太久
+  let n = 0;
+  for (let i = 0; i < 13; i++) {
+    const k = await scoreDiscoveredJobs(userId);
+    n += k;
+    if (k === 0) break;
+  }
   if (n > 0) console.log(`[score] scored ${n} discovered jobs for ${userId}`);
   return { scanned: n, found: 0 };
 }

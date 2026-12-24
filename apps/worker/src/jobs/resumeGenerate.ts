@@ -15,7 +15,7 @@ const SYSTEM_PROMPT = `你是简历撰写专家。基于「事实包」生成一
 1. 只能使用事实包中的信息。可以改写措辞、精简、bullet 化，禁止新增数字、公司、职位、技能或成果。
 2. 若提供了 JD，按相关度选材排序：最相关的经历/项目在前。禁止完全省略所有项目经历：当项目总数 ≤3 时全部保留；当项目总数 >3 时至少保留 2 个与 JD 最相关的项目。不提供 JD 则全量收录按时间倒序。
 3. highlights 每条以动词开头、含量化结果（仅当事实包中有该数字）。
-4. summary 3-4 句，突出与目标岗位的匹配点。
+4. summary 3-4 句，围绕目标岗位 JD 组织，突出与该岗位最相关的经历、技能与量化成果（针对该 JD 定制，而非通用职业自述）。无 JD 时写通用职业综述。
 5. 目标语言：{LANG}。若与事实包语言不同，专业地道地翻译（不逐字直译）。
 6. 日期格式 YYYY-MM。当前在职的 endDate 留空。
 {EXTRA}
@@ -23,7 +23,7 @@ const SYSTEM_PROMPT = `你是简历撰写专家。基于「事实包」生成一
 { "basics": {"name","label","email","phone","location","summary"},
   "work": [{"name","position","startDate","endDate","location","summary","highlights":[]}],
   "projects": [{"name","description","highlights":[],"keywords":[],"roles":[],"startDate","endDate"}],
-  "skills": [{"name","level","keywords":[]}],
+  "skills": [{"name":"技能名（字符串）","level":"熟练度文字（精通/熟练/了解，字符串，禁止填数字）","keywords":["相关技术（字符串）"]}],
   "education": [{"institution","studyType","area","startDate","endDate","score"}],
   "awards": [{"title","date","summary"}]{JIS_SHAPE} }`;
 
@@ -32,6 +32,7 @@ const LANG_LABEL: Record<string, string> = {
   en: "English",
   ja_shokumu: "日本語（職務経歴書）",
   ja_rirekisho: "日本語（履歴書）",
+  cv: "English (CV)",
 };
 
 // 日文文书的追加指令与 x-jis 输出形状（docs/design/00 ADR-004：JIS 扩展段）
@@ -51,6 +52,12 @@ const JA_EXTRA: Record<string, string> = {
 
 const JIS_SHAPE = `,
   "x-jis": { "shokumuYoyaku"?, "ikaseruKeiken"?:[], "jikoPR"?, "shiboudouki"?, "menkyoShikaku"?:[{"date"?,"name"}] }`;
+
+// 英文简历追加：把工作许可状态注入到 basics.summary（外国人投美几乎必填）
+const EN_EXTRA = `7. 若事实包包含「工作许可」信息（us_authorized / requires_sponsorship / other），在 basics.summary 末尾追加一句英文：
+   - us_authorized → "Authorized to work in the United States; no visa sponsorship required."
+   - requires_sponsorship → "Requires visa sponsorship to work in the United States."
+   - other → 用一句英文简要说明实际情况（如 "Work authorization status: other."）。无该信息则不要添加。`;
 
 export async function handleResumeGenerateJob(resumeId: string): Promise<void> {
   const resume = await prisma.resume.findUnique({ where: { id: resumeId } });
@@ -74,7 +81,7 @@ export async function handleResumeGenerateJob(resumeId: string): Promise<void> {
     let tokens = { tokensIn: 0, tokensOut: 0 };
 
     if (isMock()) {
-      result = programmaticResume(factPack);
+      result = programmaticResume(factPack, resume.resumeType);
     } else {
       const out = await generateWithLlm(factPack, lang, resume.resumeType);
       result = out.result;
@@ -124,19 +131,29 @@ async function buildFactPack(userId: string, jdId: string | null) {
   // JD 相关性：有匹配记录时按 matched_evidence 提升相关实体排序
   let relevantIds = new Set<string>();
   let jdContext = "";
+  let jdLabel = "";
   if (jdId) {
     const jd = await prisma.jobDescription.findUnique({
       where: { id: jdId },
       include: { matches: { orderBy: { createdAt: "desc" }, take: 1 } },
     });
     if (jd) {
-      jdContext = `目标岗位：${[jd.company, jd.title].filter(Boolean).join(" · ")}\nJD 摘要：${jd.rawContent.slice(0, 1500)}`;
+      jdLabel = [jd.company, jd.title].filter(Boolean).join(" · ");
+      jdContext = `目标岗位：${jdLabel}\nJD 摘要：${jd.rawContent.slice(0, 1500)}`;
       const evidence = (jd.matches[0]?.matchedEvidence ?? []) as { entityId: string }[];
       relevantIds = new Set(evidence.map((e) => e.entityId));
     }
   }
 
   const fmtM = (d: Date | null) => (d ? d.toISOString().slice(0, 7) : "");
+  const workAuthText =
+    user.workAuthStatus === "us_authorized"
+      ? "有美国工作许可（公民/绿卡/H1B 等），无需签证支持"
+      : user.workAuthStatus === "requires_sponsorship"
+        ? "需要签证支持才能在美国工作"
+        : user.workAuthStatus === "other"
+          ? "工作许可状态：其他"
+          : "";
   const langText = Array.isArray(user.languages)
     ? (user.languages as { name: string; proficiency?: string | null }[])
         .map((l) => (l.proficiency ? `${l.name}(${l.proficiency})` : l.name))
@@ -146,14 +163,20 @@ async function buildFactPack(userId: string, jdId: string | null) {
     ? (user.snsLinks as { network: string; url: string }[]).map((s) => `${s.network}: ${s.url}`).join("、")
     : "";
   const digestParts = [
-    `## 基本信息\n姓名：${user.name}｜邮箱：${user.email}｜手机：${user.mobile ?? ""}｜地区：${user.region ?? ""}｜意向城市：${user.preferredCity ?? ""}`,
+    `## 基本信息\n姓名：${user.name}｜邮箱：${user.email}｜手机：${user.mobile ?? ""}｜地区：${user.region ?? ""}｜意向城市：${user.preferredCity ?? ""}${workAuthText ? `｜工作许可：${workAuthText}` : ""}`,
     profile?.headline ? `职业定位：${profile.headline}\n综述：${profile.summary ?? ""}` : "",
     langText ? `语言：${langText}` : "",
     snsText ? `社交链接：${snsText}` : "",
+    // 目标 JD 和教育放在前面：事实包超过 20k 字符会被截尾，旧顺序里它们正好在末尾被截掉
+    jdContext,
     "## 工作经历",
     ...experiences.map(
       (e) =>
-        `- ${e.company}｜${e.title}${e.employmentType === "internship" ? "（实习）" : ""}｜${fmtM(e.startDate)}~${e.endDate ? fmtM(e.endDate) : "至今"}｜${e.location ?? ""}\n  ${e.description ?? ""}\n  亮点：${e.highlights.join("；")}`,
+        `- ${e.company}｜${e.title}${(e.employmentType === "intern" || e.employmentType === "internship") ? "（实习）" : ""}｜${fmtM(e.startDate)}~${e.endDate ? fmtM(e.endDate) : "至今"}｜${e.location ?? ""}\n  ${e.description ?? ""}\n  亮点：${e.highlights.join("；")}`,
+    ),
+    "## 教育",
+    ...educations.map(
+      (e) => `- ${e.school}｜${e.faculty ?? ""}｜${e.degree ?? ""}｜${e.major ?? ""}｜${fmtM(e.startDate)}~${fmtM(e.endDate)}`,
     ),
     "## 项目",
     ...projects.map(
@@ -167,16 +190,11 @@ async function buildFactPack(userId: string, jdId: string | null) {
     honors.length > 0
       ? ["## 荣誉奖项", ...honors.map((h) => `- ${h.title}｜${h.issuer ?? ""}｜${h.date ? fmtM(h.date) : ""}`)].join("\n")
       : "",
-    "## 教育",
-    ...educations.map(
-      (e) => `- ${e.school}｜${e.faculty ?? ""}｜${e.degree ?? ""}｜${e.major ?? ""}｜${fmtM(e.startDate)}~${fmtM(e.endDate)}`,
-    ),
-    jdContext,
   ].filter(Boolean);
 
   return {
     user, profile, experiences, projects, skills, achievements, educations, honors,
-    relevantIds, jdContext,
+    relevantIds, jdContext, jdLabel,
     digest: digestParts.join("\n"),
   };
 }
@@ -187,7 +205,7 @@ async function generateWithLlm(factPack: FactPack, lang: string, resumeType: str
   let lastError = "";
   let totals = { tokensIn: 0, tokensOut: 0, model: "" };
   const system = SYSTEM_PROMPT.replace("{LANG}", lang)
-    .replace("{EXTRA}", JA_EXTRA[resumeType] ? `${JA_EXTRA[resumeType]}\n` : "")
+    .replace("{EXTRA}", JA_EXTRA[resumeType] ? `${JA_EXTRA[resumeType]}\n` : (resumeType === "en" || resumeType === "cv" ? `${EN_EXTRA}\n` : ""))
     .replace("{JIS_SHAPE}", JA_EXTRA[resumeType] ? JIS_SHAPE : "");
   for (let attempt = 0; attempt < 2; attempt++) {
     const user =
@@ -197,7 +215,25 @@ async function generateWithLlm(factPack: FactPack, lang: string, resumeType: str
     const res = await chat({ system, user, json: true });
     totals = { tokensIn: totals.tokensIn + res.tokensIn, tokensOut: totals.tokensOut + res.tokensOut, model: res.model };
     try {
-      const parsed = jsonResume.safeParse(JSON.parse(res.content));
+      const raw = JSON.parse(res.content) as Record<string, unknown>;
+      // 模型偶发把 skills 输出成字符串/数字数组（而非对象数组），或把 level/keywords 写成数字，
+      // 这里归一成 resumeSkill 形状，避免「两次校验均失败」。
+      if (Array.isArray(raw.skills)) {
+        raw.skills = raw.skills.map((s: unknown) => {
+          if (typeof s === "string") return { name: s };
+          if (typeof s === "number") return { name: String(s) };
+          if (s && typeof s === "object") {
+            const o = s as Record<string, unknown>;
+            return {
+              name: typeof o.name === "string" || typeof o.name === "number" ? String(o.name) : "",
+              level: o.level,
+              keywords: Array.isArray(o.keywords) ? o.keywords : [],
+            };
+          }
+          return { name: String(s) };
+        });
+      }
+      const parsed = jsonResume.safeParse(raw);
       if (parsed.success) return { result: parsed.data, ...totals };
       lastError = JSON.stringify(parsed.error.flatten().fieldErrors).slice(0, 400);
     } catch {
@@ -209,7 +245,7 @@ async function generateWithLlm(factPack: FactPack, lang: string, resumeType: str
 
 // ===== mock 路径：程序化映射（零幻觉，无 key 时的可靠兜底） =====
 
-function programmaticResume(fp: FactPack): JsonResume {
+function programmaticResume(fp: FactPack, resumeType: string): JsonResume {
   const fmtM = (d: Date | null) => (d ? d.toISOString().slice(0, 7) : undefined);
   const relevanceSort = <T extends { id: string }>(items: T[]) =>
     fp.relevantIds.size === 0
@@ -223,6 +259,11 @@ function programmaticResume(fp: FactPack): JsonResume {
     ? (fp.user.languages as { name: string; proficiency?: string | null }[])
     : [];
 
+  // 个人简介：有 JD 时按 JD 定制（针对性），否则回落到通用职业画像摘要。
+  const summary = fp.jdContext
+    ? `${fp.profile?.headline ? fp.profile.headline + "。" : ""}面向${fp.jdLabel || "目标岗位"}的针对性个人简介：聚焦最相关经历、技能与量化成果。`
+    : fp.profile?.summary ?? undefined;
+
   return jsonResume.parse({
     basics: {
       name: fp.user.name,
@@ -230,13 +271,13 @@ function programmaticResume(fp: FactPack): JsonResume {
       email: fp.user.email,
       phone: fp.user.mobile ?? undefined,
       location: fp.user.preferredCity ?? fp.user.region ?? undefined,
-      summary: fp.profile?.summary ?? undefined,
+      summary,
       url: snsLinks.find((s) => /linkedin|personal|个人|blog|site/i.test(s.network))?.url ?? undefined,
       profiles: snsLinks.map((s) => ({ network: s.network, url: s.url, username: s.username })),
     },
     work: relevanceSort(fp.experiences).map((e) => ({
       name: e.company,
-      position: e.title + (e.employmentType === "internship" ? "（实习）" : ""),
+      position: e.title + ((e.employmentType === "intern" || e.employmentType === "internship") ? "（实习）" : ""),
       startDate: fmtM(e.startDate),
       endDate: e.endDate ? fmtM(e.endDate) : undefined,
       location: e.location ?? undefined,
@@ -254,7 +295,18 @@ function programmaticResume(fp: FactPack): JsonResume {
     })),
     skills: fp.skills.map((s) => ({
       name: s.name,
-      level: s.level >= 80 ? "精通" : s.level >= 60 ? "熟练" : "掌握",
+      level:
+        resumeType === "en" || resumeType === "cv"
+          ? s.level >= 80
+            ? "Expert"
+            : s.level >= 60
+              ? "Proficient"
+              : "Familiar"
+          : s.level >= 80
+            ? "精通"
+            : s.level >= 60
+              ? "熟练"
+              : "掌握",
       keywords: [],
     })),
     education: fp.educations.map((e) => ({

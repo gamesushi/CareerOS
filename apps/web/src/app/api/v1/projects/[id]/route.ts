@@ -1,6 +1,7 @@
 import { prisma } from "@careeros/db";
 import { projectInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, toDate, ApiError } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 
 async function findOwned(userId: string, id: string) {
   const row = await prisma.project.findFirst({ where: { id, userId, deletedAt: null } });
@@ -28,6 +29,8 @@ export const PUT = handler(async (req, { params }) => {
   const { id } = await params;
   await findOwned(userId, id);
   const input = await parseBody(req, projectInput);
+  await assertOwned("skill", userId, input.skillIds);
+  await assertOwned("experience", userId, input.experienceId);
 
   const updated = await prisma.$transaction(async (tx) => {
     await tx.projectSkill.deleteMany({ where: { projectId: id } });

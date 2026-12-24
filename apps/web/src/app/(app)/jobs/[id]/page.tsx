@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Loader2, Target, CircleAlert } from "lucide-react";
+import { toast } from "sonner";
 import { useT } from "@/lib/i18n/provider";
 import { Suspense } from "react";
 
@@ -19,6 +20,7 @@ type JdDetail = {
   status: string;
   rawContent: string;
   parsed?: {
+    lang?: string | null;
     skills: { name: string; required: boolean; weight: number }[];
     experience: { desc: string; yearsMin?: number | null }[];
     industry: string[];
@@ -37,7 +39,7 @@ type MatchDetail = {
   skillCoverage: string | number;
   experienceCoverage: string | number;
   industryCoverage: string | number;
-  missingSkills: { name: string; required: boolean; suggestion: string }[];
+  missingSkills: { name: string; required: boolean; reason?: "required_unmet" | "bonus_unmet"; suggestion?: string }[];
   matchedEvidence: { jdItem: string; entityType: string; entityId: string; entityLabel: string; similarity: number }[];
   createdAt: string;
 };
@@ -49,6 +51,19 @@ function JdDetailInner({ id }: { id: string }) {
   const [jd, setJd] = useState<JdDetail | null>(null);
   const [match, setMatch] = useState<MatchDetail | null>(null);
   const [matchId, setMatchId] = useState<string | null>(searchParams.get("match"));
+
+  // 根据 JD 解析出的语言，推断生成简历的目标类型（英文 JD → 英文简历，而非写死中文）。
+  function resumeTypeForJd(): string {
+    const lang = jd?.parsed?.lang;
+    if (lang === "en") return "en";
+    if (lang === "ja") return "ja_shokumu";
+    if (lang === "zh") return "zh";
+    // 无解析语言时按标题/公司字符粗判：含假名→日文，中文占比高→中文，否则默认英文。
+    const text = `${jd?.title ?? ""} ${jd?.company ?? ""}`;
+    if (/[ぁ-んァ-ヶ]/.test(text)) return "ja_shokumu";
+    const cjk = (text.match(/[一-鿿]/g) ?? []).length;
+    return cjk > 2 ? "zh" : "en";
+  }
 
 
   useEffect(() => {
@@ -62,6 +77,17 @@ function JdDetailInner({ id }: { id: string }) {
     })();
     return () => { active = false; };
   }, [id, matchId]);
+
+  // JD 解析状态轮询：pending / parsing 时每 2s 拉一次，转 parsed / failed 后自动停。
+  // 这样导入后无需手动刷新即可看到解析结果，也不会因 worker 延迟而卡在空白页。
+  useEffect(() => {
+    if (!jd || (jd.status !== "pending" && jd.status !== "parsing")) return;
+    const timer = setInterval(async () => {
+      const res = await api<JdDetail>(`/jds/${id}`, { silent: true });
+      if (res) setJd(res);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [jd?.status, id]);
 
   // 匹配结果轮询（computing → succeeded/failed）
   useEffect(() => {
@@ -105,7 +131,23 @@ function JdDetailInner({ id }: { id: string }) {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => router.push("/jobs")}>{t("common.back")}</Button>
-          <Button onClick={rematch}><Target className="size-4" /> {t("jobDetail.rematch")}</Button>
+          {jd.status === "failed" && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const res = await api(`/jds/${id}/reparse`, { method: "POST" });
+                if (res) {
+                  setJd((prev) => (prev ? { ...prev, status: "pending" } : prev));
+                  toast.success(t("jobDetail.reparseStarted"));
+                }
+              }}
+            >
+              <Loader2 className="size-4" /> {t("jobDetail.reparse")}
+            </Button>
+          )}
+          <Button onClick={rematch} disabled={jd.status !== "parsed"}>
+            <Target className="size-4" /> {t("jobDetail.rematch")}
+          </Button>
         </div>
       </div>
 
@@ -148,6 +190,22 @@ function JdDetailInner({ id }: { id: string }) {
 
         {/* 右：匹配报告 */}
         <div className="space-y-4">
+          {(jd.status === "pending" || jd.status === "parsing") && (
+            <Card>
+              <CardContent className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                {t("jobDetail.parsePendingHint")}
+              </CardContent>
+            </Card>
+          )}
+          {jd.status === "failed" && (
+            <Card>
+              <CardContent className="space-y-2 py-8 text-center">
+                <CircleAlert className="mx-auto size-6 text-destructive" />
+                <p className="text-sm text-muted-foreground">{t("jobDetail.parseFailedHint")}</p>
+              </CardContent>
+            </Card>
+          )}
           {!match && matchId && (
             <Card><CardContent className="flex items-center justify-center gap-2 py-10">
               <Loader2 className="size-4 animate-spin" /><span className="text-sm">{t("jobDetail.computing")}</span>
@@ -195,7 +253,7 @@ function JdDetailInner({ id }: { id: string }) {
                         <Badge variant={s.required ? "destructive" : "outline"} className="shrink-0 font-normal">
                           {s.name}
                         </Badge>
-                        <span className="text-xs text-muted-foreground">{s.suggestion}</span>
+                        <span className="text-xs text-muted-foreground">{missingSkillSuggestion(s, t)}</span>
                       </div>
                     ))}
                   </CardContent>
@@ -226,7 +284,7 @@ function JdDetailInner({ id }: { id: string }) {
                 onClick={async () => {
                   const res = await api<{ resumeId: string }>("/resumes/generate", {
                     method: "POST",
-                    body: JSON.stringify({ jdId: id, resumeType: "zh" }),
+                    body: JSON.stringify({ jdId: id, resumeType: resumeTypeForJd() }),
                   });
                   if (res) router.push(`/resumes/${res.resumeId}`);
                 }}
@@ -239,6 +297,23 @@ function JdDetailInner({ id }: { id: string }) {
       </div>
     </div>
   );
+}
+
+type MissingSkillItem = { name: string; required: boolean; reason?: "required_unmet" | "bonus_unmet"; suggestion?: string };
+type TFn = (key: string, params?: Record<string, string | number>) => string;
+
+// 缺失技能建议文案：优先按 reason 走当前 UI 语言的 i18n；若某 locale 漏翻则回退到旧字段 suggestion。
+const MISSING_SUGGESTION_KEY: Record<NonNullable<MissingSkillItem["reason"]>, string> = {
+  required_unmet: "jobDetail.suggestionRequired",
+  bonus_unmet: "jobDetail.suggestionBonus",
+};
+function missingSkillSuggestion(s: MissingSkillItem, t: TFn): string {
+  if (s.reason) {
+    const key = MISSING_SUGGESTION_KEY[s.reason];
+    const tr = t(key);
+    if (tr !== key) return tr;
+  }
+  return s.suggestion ?? "";
 }
 
 function ScoreRow({ label, value }: { label: string; value: number }) {

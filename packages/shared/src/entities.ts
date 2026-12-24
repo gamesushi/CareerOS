@@ -3,12 +3,20 @@ import { z } from "zod";
 // API 契约与 docs/design/02-api-design.md 的 OpenAPI Schema 一一对应。
 // 日期一律 "YYYY-MM-DD" 字符串，由 API 层转 Date。
 
-export const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "格式须为 YYYY-MM-DD");
+export const dateStr = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "格式须为 YYYY-MM-DD")
+  // 2020-13-45 这类格式对但不存在的日期，会在写库时变成 Invalid Date 导致 500，这里提前拦下
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "日期不存在");
 export const langEnum = z.enum(["zh", "en", "ja"]);
 
 export const experienceInput = z
   .object({
     company: z.string().min(1).max(128),
+    department: z.string().max(128).optional(),
     title: z.string().min(1).max(128),
     employmentType: z.enum(["fulltime", "contract", "intern", "freelance"]).optional(),
     startDate: dateStr,
@@ -18,6 +26,9 @@ export const experienceInput = z
     highlights: z.array(z.string().max(500)).default([]),
     lang: langEnum.default("zh"),
     sortOrder: z.number().int().default(0),
+    // 查重合并：提供 mergeIntoId 则更新该已入库经历（enriched），forceCreate 则强制新建
+    mergeIntoId: z.string().uuid().nullable().optional(),
+    forceCreate: z.boolean().optional(),
   })
   .refine((v) => !v.endDate || v.endDate >= v.startDate, {
     message: "结束日期不能早于开始日期",
@@ -37,6 +48,9 @@ export const projectInput = z.object({
   lang: langEnum.default("zh"),
   skillIds: z.array(z.string().uuid()).default([]),
   sortOrder: z.number().int().default(0),
+  // 查重合并：提供 mergeIntoId 则更新该已入库项目，forceCreate 则强制新建
+  mergeIntoId: z.string().uuid().nullable().optional(),
+  forceCreate: z.boolean().optional(),
 });
 
 export const skillInput = z.object({
@@ -62,6 +76,9 @@ export const achievementInput = z.object({
   experienceId: z.string().uuid().nullable().optional(),
   projectId: z.string().uuid().nullable().optional(),
   occurredAt: dateStr.nullable().optional(),
+  // 查重合并：提供 mergeIntoId 则更新该已入库成果，forceCreate 则强制新建
+  mergeIntoId: z.string().uuid().nullable().optional(),
+  forceCreate: z.boolean().optional(),
 });
 
 export const educationInput = z.object({
@@ -74,6 +91,9 @@ export const educationInput = z.object({
   gpa: z.string().max(16).optional(),
   description: z.string().max(4000).optional(),
   sortOrder: z.number().int().default(0),
+  // 查重合并：提供 mergeIntoId 则更新该已入库教育，forceCreate 则强制新建
+  mergeIntoId: z.string().uuid().nullable().optional(),
+  forceCreate: z.boolean().optional(),
 });
 
 export const honorInput = z.object({
@@ -82,6 +102,9 @@ export const honorInput = z.object({
   date: dateStr.nullable().optional(),
   description: z.string().max(2000).optional(),
   sortOrder: z.number().int().default(0),
+  // 查重合并：提供 mergeIntoId 则更新该已入库荣誉，forceCreate 则强制新建
+  mergeIntoId: z.string().uuid().nullable().optional(),
+  forceCreate: z.boolean().optional(),
 });
 
 export const workLogInput = z.object({
@@ -127,6 +150,8 @@ export const meUpdateInput = z.object({
     .optional(),
   jobStatus: z.enum(["open", "passive", "closed"]).optional(),
   privacy: privacySettings.partial().optional(),
+  onboardingDone: z.boolean().optional(),
+  weeklyDigest: z.boolean().optional(),
 });
 
 export type ExperienceInput = z.infer<typeof experienceInput>;

@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ShieldCheck,
   Inbox,
+  Coins,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ const NAV = [
   { href: "/admin", label: "概览", icon: LayoutDashboard, live: true },
   { href: "/admin/users", label: "用户", icon: Users, live: true },
   { href: "/admin/usage", label: "AI 成本", icon: DollarSign, live: true },
+  { href: "/admin/tokens", label: "Token 管理", icon: Coins, live: true },
   { href: "/admin/jobs", label: "内容运营", icon: ClipboardCheck, live: true },
   { href: "/admin/review", label: "录入审核", icon: Inbox, live: true },
   { href: "/admin/system", label: "系统健康", icon: Server, live: true },
@@ -37,7 +39,7 @@ export function AdminSidebar({ userEmail }: { userEmail: string }) {
           <ShieldCheck className="size-5 text-primary" />
           管理后台
         </Link>
-        <p className="mt-0.5 text-xs text-muted-foreground">CareerOS Admin</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">uCareerOS Admin</p>
       </div>
       <nav className="flex-1 space-y-0.5 px-3">
         {NAV.map(({ href, label, icon: Icon, live }) => {

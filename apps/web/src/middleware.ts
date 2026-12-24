@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { getPublicOrigin } from "@/lib/origin";
 
 // 轻量登录 gate：只检查 session cookie 是否有效，真正的鉴权在 API 层（requireUser）。
 // 避免在 middleware（edge runtime）里引入 Prisma。
@@ -14,24 +15,44 @@ const PUBLIC_PATHS = [
   "/api/v1/auth",
   "/tools",
   "/api/tools",
+  "/api/stripe", // Stripe Webhook 回调来自 Stripe 服务器（无用户会话），靠签名校验，必须公开；否则月卡付款后永远开不通
   "/welcome",
+  "/pricing", // 公开价格页
   "/terms",
   "/privacy",
 ];
 
+// 按路径段匹配：/tools 只放行 /tools 与 /tools/xxx，不会把以后新增的 /toolbox 误判为公开
+function isPublicPath(pathname: string): boolean {
+  return pathname === "/" || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
+
 function buildLoginUrl(req: NextRequest, pathname: string): URL {
-  const url = req.nextUrl.clone();
+  // 关键：反向代理（caddy）之后 req.nextUrl.host 是内网 upstream（localhost:3000 / web:3000），
+  // 直接 clone 它会把浏览器重定向到 http://localhost:3000/login，登录后整段会话都被困在内网地址。
+  // 必须改用公网 origin（X-Forwarded-Host/Proto 或 env 或兜底域名）拼登录地址，与邮件链接同源修复一致。
+  const origin = getPublicOrigin(req);
+  const url = new URL(origin);
   url.pathname = "/login";
-  url.searchParams.set("callbackUrl", pathname);
+  // 带上查询串，登录后能回到原来的位置
+  url.searchParams.set("callbackUrl", pathname + req.nextUrl.search);
   return url;
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const secure = req.nextUrl.protocol === "https:";
-  const cookieName = secure ? "__Secure-authjs.session-token" : "authjs.session-token";
-  const cookie = req.cookies.get(cookieName);
-  const isPublic = pathname === "/" || PUBLIC_PATHS.some((p) => pathname.startsWith(p));
+  // 会话 cookie 名称取决于 Auth.js 是否以 https 写入：
+  //  - 设了 AUTH_URL=https://… 或请求经 TLS 终止的反代（X-Forwarded-Proto=https）时，
+  //    Auth.js 写入带 Secure 前缀的 __Secure-authjs.session-token；
+  //  - 否则写入 authjs.session-token。
+  // 反代之后 req.nextUrl.protocol 始终是内部 http，不能据此判断 secure，否则会去读
+  // 错误的 cookie 名 → 永远读不到会话 → 登录成功后无限重定向到 /login（ERR_TOO_MANY_REDIRECTS）。
+  // 因此两个名字都尝试，以浏览器实际带上的那个为准。
+  const secureCookie = req.cookies.get("__Secure-authjs.session-token");
+  const plainCookie = req.cookies.get("authjs.session-token");
+  const cookie = secureCookie ?? plainCookie;
+  const cookieName = cookie?.name ?? "authjs.session-token";
+  const isPublic = isPublicPath(pathname);
 
   // 若带有会话 cookie，先校验有效性。无效（如 AUTH_SECRET 轮换后旧会话 cookie 解密失败）
   // 则清除它，避免下游 Auth.js 抛 JWTSessionError 在控制台刷红字，并按「未登录」处理。

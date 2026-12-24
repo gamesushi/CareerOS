@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@careeros/db";
 
 export type LeaderboardBy = "company" | "source";
@@ -45,6 +46,16 @@ export async function getLeaderboard(opts: {
   remote?: boolean;
   limit?: number;
 }): Promise<LeaderboardResult> {
+  // 公开免登录接口：结果缓存 10 分钟，避免匿名请求反复对全表做 groupBy
+  const key = JSON.stringify([opts.by ?? "company", !!opts.remote, opts.limit ?? 50]);
+  return unstable_cache(() => computeLeaderboard(opts), ["leaderboard", key], { revalidate: 600 })();
+}
+
+async function computeLeaderboard(opts: {
+  by?: LeaderboardBy;
+  remote?: boolean;
+  limit?: number;
+}): Promise<LeaderboardResult> {
   const by = opts.by ?? "company";
   const remote = opts.remote ?? false;
   const limit = opts.limit ?? 50;
@@ -52,6 +63,7 @@ export async function getLeaderboard(opts: {
   const where: Record<string, unknown> = {
     reviewStatus: "approved", // 用户录入岗位过审后才计入公开排行榜
     takenDownAt: null, // 管理员下架的岗位不计入
+    closedAt: null, // 标题写的是“在招职位数”，已停招的不算
   };
   if (remote) Object.assign(where, remoteWhere());
   if (by === "company") where.company = { not: null };

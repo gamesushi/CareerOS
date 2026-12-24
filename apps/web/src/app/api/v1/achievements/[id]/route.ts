@@ -1,6 +1,7 @@
 import { prisma } from "@careeros/db";
 import { achievementInput } from "@careeros/shared";
 import { handler, ok, parseBody, requireUser, toDate, ApiError } from "@/lib/api";
+import { assertOwned } from "@/lib/ownership";
 
 async function findOwned(userId: string, id: string) {
   const row = await prisma.achievement.findFirst({ where: { id, userId } });
@@ -19,6 +20,8 @@ export const PUT = handler(async (req, { params }) => {
   const { id } = await params;
   await findOwned(userId, id);
   const input = await parseBody(req, achievementInput);
+  await assertOwned("experience", userId, input.experienceId);
+  await assertOwned("project", userId, input.projectId);
   const updated = await prisma.achievement.update({
     where: { id },
     data: {

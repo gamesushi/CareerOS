@@ -29,7 +29,7 @@ export const POST = handler(async (req) => {
   }
 
   if (!input.force) {
-    const dup = await findDuplicateByUrl(input.url);
+    const dup = await findDuplicateByUrl(input.url, userId);
     if (dup) {
       throw new ApiError(
         409,
