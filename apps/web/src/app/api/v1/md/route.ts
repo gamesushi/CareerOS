@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@careeros/db";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
-import { normalizePath, MAX_DOC_CHARS, MASTER_PATH, MASTER_TEMPLATE } from "@/lib/md/paths";
+import { normalizePath, MAX_DOC_CHARS, MASTER_PATH, MASTER_TEMPLATE, FACTS_PATH, FACTS_TEMPLATE } from "@/lib/md/paths";
 
 export const runtime = "nodejs";
 
@@ -23,6 +23,9 @@ export const GET = handler(async (req) => {
     // 主履历首次打开时自动创建模板
     if (!doc && path === MASTER_PATH) {
       doc = await prisma.mdDocument.create({ data: { userId, path, content: MASTER_TEMPLATE } });
+    }
+    if (!doc && path === FACTS_PATH) {
+      doc = await prisma.mdDocument.create({ data: { userId, path, content: FACTS_TEMPLATE } });
     }
     if (!doc) throw new ApiError(404, "not_found", "文件不存在");
     return ok({ data: { path: doc.path, content: doc.content, updatedAt: doc.updatedAt } });
@@ -61,7 +64,7 @@ export const PUT = handler(async (req) => {
 export const DELETE = handler(async (req) => {
   const { userId } = await requireUser();
   const path = pathParam(req);
-  if (path === MASTER_PATH) throw new ApiError(400, "protected", "主工作履历不能删除");
+  if (path === MASTER_PATH || path === FACTS_PATH) throw new ApiError(400, "protected", "该文件不能删除，可以清空内容");
   await prisma.mdDocument.deleteMany({ where: { userId, path } });
   return ok({ data: { path } });
 });

@@ -6,7 +6,7 @@ import { Download, FilePlus, FileUp, FileText, Folder, Printer, Trash2, MessageS
 import { api } from "@/lib/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { FOLDERS, MASTER_PATH } from "@/lib/md/paths";
+import { FOLDERS, MASTER_PATH, FACTS_PATH } from "@/lib/md/paths";
 import { AiPanel } from "./ai-panel";
 import { CvPreview, type CvStyle } from "./cv-preview";
 
@@ -243,6 +243,7 @@ export function Workspace() {
             {hasMaster && (
               <FileRow path={MASTER_PATH} label="03_主工作履历.md" active={current === MASTER_PATH} onOpen={open} />
             )}
+            <FileRow path={FACTS_PATH} label="05_事实库.md" active={current === FACTS_PATH} onOpen={open} />
             {FOLDERS.map((f) => (
               <div key={f.dir}>
                 <div className="flex items-center gap-1 px-1 py-0.5 text-xs font-medium text-muted-foreground">
@@ -360,6 +361,10 @@ export function Workspace() {
           onClearSelection={() => setSel(null)}
           onApply={applyRevised}
           onSaveAs={saveAsResume}
+          onFactsSaved={() => {
+            // 正在看事实库时刷新内容（先存当前编辑，避免覆盖）
+            if (pathRef.current === FACTS_PATH && !dirtyRef.current) void open(FACTS_PATH);
+          }}
         />
       </aside>
     </div>

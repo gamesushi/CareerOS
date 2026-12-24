@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { handler, ok, parseBody, requireUser, ApiError } from "@/lib/api";
 import { chat } from "@/lib/ai";
+import { prisma } from "@careeros/db";
+import { FACTS_PATH } from "@/lib/md/paths";
 import { startAiRun, finishAiRun, aiRateLimited } from "@/lib/ai-log";
 
 export const runtime = "nodejs";
@@ -50,9 +52,16 @@ export const POST = handler(async (req) => {
   const last = input.messages[input.messages.length - 1];
   if (last.role !== "user") throw new ApiError(400, "invalid_messages", "最后一条必须是用户消息");
 
+  const factsDoc = await prisma.mdDocument.findUnique({
+    where: { userId_path: { userId, path: FACTS_PATH } },
+    select: { content: true },
+  });
+  const facts = (factsDoc?.content ?? "").split("\n").filter((l) => l.startsWith("- ")).join("\n").slice(0, 8000);
+
   const ctx = [
     `【当前文档】\n${input.doc.trim() || "（空）"}`,
     input.selection?.trim() ? `【选中的段落（本次讨论焦点）】\n${input.selection.trim()}` : "",
+    facts ? `【已确认事实库（候选人之前亲口确认过，可直接使用；不要再问这些）】\n${facts}` : "",
     input.jd?.trim() ? `【目标岗位 JD】\n${input.jd.trim()}` : "",
   ]
     .filter(Boolean)

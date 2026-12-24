@@ -36,6 +36,7 @@ export function AiPanel({
   onClearSelection,
   onApply,
   onSaveAs,
+  onFactsSaved,
 }: {
   doc: string;
   selection: string;
@@ -43,6 +44,8 @@ export function AiPanel({
   /** 采纳修改稿：selection 非空时由父组件替换该段，否则替换全文 */
   onApply: (revised: string) => void;
   onSaveAs: (revised: string) => void;
+  /** 新事实已写入 05_事实库.md */
+  onFactsSaved?: (added: string[]) => void;
 }) {
   const [mode, setMode] = useState<"quick" | "coach">("coach");
   const [jd, setJd] = useState("");
@@ -103,6 +106,20 @@ export function AiPanel({
       setMsgs(msgs); // 失败：撤回这条，输入还给用户
       setInput(content);
       return;
+    }
+    // 上一条 AI 消息是提问，且这条不是预设指令 → 把回答里的事实存进事实库（不阻塞对话）
+    const prevAi = [...msgs].reverse().find((m) => m.role === "assistant");
+    if (prevAi && /[?？]/.test(prevAi.content) && content !== GAP_PROMPT && !QUICK_CMDS.some((c) => c.text === content)) {
+      void api<{ data: { added: string[] } }>("/md/facts", {
+        method: "POST",
+        silent: true,
+        body: JSON.stringify({ question: splitReply(prevAi.content).text, answer: content }),
+      }).then((fr) => {
+        if (fr?.data.added.length) {
+          toast.success(`已记入事实库 ${fr.data.added.length} 条`);
+          onFactsSaved?.(fr.data.added);
+        }
+      });
     }
     const reply = r.data.content;
     setMsgs([...next, { role: "assistant", content: reply }]);

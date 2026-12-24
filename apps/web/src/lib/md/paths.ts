@@ -1,6 +1,10 @@
 // Markdown 工作区的虚拟路径规则（纯函数，客户端与服务端共用）
 
 export const MASTER_PATH = "03_主工作履历.md";
+export const FACTS_PATH = "05_事实库.md";
+export const FACTS_TEMPLATE = "# 事实库\n\n你在对话里确认过的事实，AI 写简历时只能用这里和简历里的内容。可以直接编辑、删除。\n\n";
+export const MAX_FACTS_CHARS = 50_000;
+
 export const FOLDERS = [
   { dir: "01_工作笔记", label: "工作笔记" },
   { dir: "02_历史报告与成果", label: "历史报告与成果" },
@@ -12,7 +16,7 @@ export const MAX_DOC_CHARS = 200_000;
 /** 校验并规范化路径；非法返回 null。只允许：主履历，或三个文件夹下的单层 .md。 */
 export function normalizePath(raw: string): string | null {
   const p = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  if (p === MASTER_PATH) return p;
+  if (p === MASTER_PATH || p === FACTS_PATH) return p;
   const m = /^([^/]+)\/([^/]+)$/.exec(p);
   if (!m) return null;
   if (!FOLDERS.some((f) => f.dir === m[1])) return null;
